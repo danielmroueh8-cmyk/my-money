@@ -445,7 +445,8 @@ function eff(acct, cur, amt) {
 
 // spending and income from Whish use its $ wallet (L.L amounts are changed to $), never the L.L savings wallet
 const backEff = (acct, cur, amt) => (acct === 'whish' && cur === 'LL' ? [{ k: 'whish:USD', v: Math.round(amt / whishRate() * 100) / 100 }] : eff(acct, cur, amt));
-const walletEff = (acct, cur, amt) => (acct === 'whish' && cur === 'LL' ? [{ k: 'whish:USD', v: amt / rate() }] : eff(acct, cur, amt));
+// the user (19 Dec): the Whish L.L wallet only changes with the Whish saving or a balance fix; every L.L in or out of Whish uses Whish $ at Whish's rate (89,500)
+const walletEff = backEff;
 
 /* ---------- clients & loans ---------- */
 const roundOf = c => c.rounds[c.rounds.length - 1];
@@ -539,7 +540,7 @@ function events() {
     if (t.date > TODAY) continue;
     const fee = +t.fee || 0;
     add({ date: t.date, type: 'transfer', title: `${acctOf(t.from)?.short || '?'} → ${acctOf(t.to)?.short || '?'}`, sub: `${fmtDay(t.date)}${fee ? ' · fee ' + native(fee, t.cur) : ''}${t.note ? ' · ' + t.note : ''}`, amount: +t.amount, cur: t.cur, sign: 0, fee, id: t.id, ts: t.ts || 0, from: t.from, to: t.to },
-      [...eff(t.from, t.cur, -(+t.amount + fee)), ...eff(t.to, t.cur, +t.amount)]);
+      [...walletEff(t.from, t.cur, -(+t.amount + fee)), ...walletEff(t.to, t.cur, +t.amount)]);
   }
   for (const a of S.adjusts) {
     if (a.date <= TODAY) add({ date: a.date, type: 'adjust', title: `${acctOf(a.acct)?.short || '?'} balance fixed`, sub: fmtDay(a.date), amount: Math.abs(a.delta), cur: a.cur, sign: a.delta >= 0 ? 1 : -1, id: a.id, ts: a.ts || 0, acct: a.acct }, eff(a.acct, a.cur, a.delta));
@@ -1223,7 +1224,7 @@ function spendForm() {
       <div><label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required></div>
       <div><label class="lbl">Note (optional)</label><input name="note" maxlength="60" placeholder="e.g. lunch"></div>
     </div>
-    <div class="hint">Whish is in dollars — an amount in L.L is changed to $ at ${fLL(rate())}.</div>
+    <div class="hint">Whish is in dollars — an amount in L.L is changed to $ at ${fLL(whishRate())} (Whish rate).</div>
     <button class="btn dark wide">${ic('minus', 16)} Add spending</button>
   </form>`;
 }
@@ -1660,7 +1661,7 @@ function transferForm(o = {}) {
       <input class="amount" name="amount" type="number" min="0" step="any" placeholder="0" value="${o.amount ?? ''}" required>
       <div class="seg"><label><input type="radio" name="cur" value="LL" ${o.cur !== 'USD' ? 'checked' : ''}><span>L.L</span></label><label><input type="radio" name="cur" value="USD" ${o.cur === 'USD' ? 'checked' : ''}><span>$</span></label></div>
     </div>
-    <div class="hint">L.L going into Whish or Neo is changed to $ at ${fLL(rate())}.</div>
+    <div class="hint">L.L going into Whish is changed to $ at ${fLL(whishRate())} (Whish rate), into Neo at ${fLL(rate())}.</div>
     <div class="two">
       <div><label class="lbl">Fee (optional)</label><input name="fee" type="number" min="0" step="any" placeholder="0"></div>
       <div><label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required></div>
