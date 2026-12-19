@@ -377,6 +377,12 @@ function migrate(s) {
       if (!(s.adjusts || []).some(a => a.acct === 'whish' && a.cur === 'LL')) s.start['whish:LL'] = 1127900;
       s.m25 = true;
     }
+    if (!s.m27) {
+      // the user (19 Dec): keep aside a round number per piece — Rimas 30,000, Cedars 70,000, Marlboro 145,000, Mu'assel 550,000
+      for (const it of s.shop.items) if (!(+it.keep > 0)) it.keep = it.cur === 'USD' ? Math.round(+it.cost * 2) / 2 : Math.round((+it.cost || 0) / 5000) * 5000;
+      for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
+      s.m27 = true;
+    }
     if (!s.m26) {
       // the user (19 Dec): week 3 was ticked before the payment fix and did not reach Cash — back to 2 payments each; ticking week 3 now adds it to Cash
       for (const c of s.clients) { const r = c.rounds[c.rounds.length - 1]; for (const k of Object.keys(r.paid || {})) if (+k > 2) delete r.paid[k]; }
@@ -1317,7 +1323,11 @@ function pageInOut() {
 const SHOP = () => (S.shop ||= { items: [], buys: [], sales: [] });
 const shopItem = id => SHOP().items.find(i => i.id === id);
 const shopStock = id => sum(SHOP().buys.filter(b => b.item === id), b => +b.qty) - sum(SHOP().sales.filter(s => s.item === id), s => +s.qty);
-const saleProfit = s => +s.total - (+s.costEach || 0) * +s.qty;
+// money kept aside per piece to buy the item again — a round number (the user, 19 Dec: 30,000 for Rimas, 70,000 for Cedars)
+const round5k = (c, cur = 'LL') => (cur === 'USD' ? Math.round(c * 2) / 2 : Math.round(c / 5000) * 5000);
+const keepOf = it => (+it.keep > 0 ? +it.keep : round5k(+it.cost || 0, it.cur));
+const saleKeep = s => (+s.keepEach > 0 ? +s.keepEach : (shopItem(s.item) ? keepOf(shopItem(s.item)) : +s.costEach || 0));
+const saleProfit = s => +s.total - saleKeep(s) * +s.qty;
 // price of q pieces, using the offer (e.g. 2 for 90,000) for each full group
 const saleTotal = (it, q) => (+it.dealQty > 1 && +it.dealPrice > 0 ? Math.floor(q / it.dealQty) * +it.dealPrice + (q % it.dealQty) * +it.price : q * +it.price);
 const shopOwes = () => {
@@ -1336,11 +1346,11 @@ const curSeg = (cur = 'LL') => `<div class="seg"><label><input type="radio" name
 // what one piece costs: from the box price when the item is bought in boxes
 const isBox = it => +it.perBox > 1 && +it.boxPrice > 0;
 const r2 = n => Math.round(n * 100) / 100;
-function shopProfitText(cur, cost, price, perBox, dq = 0, dp = 0) {
+function shopProfitText(cur, cost, price, perBox, dq = 0, dp = 0, keep = 0) {
   if (!(price > 0) || !(cost >= 0)) return '';
-  const p = r2(price - cost), c = cur === 'USD' ? 'USD' : 'LL';
-  const offer = dq > 1 && dp > 0 ? `<br>Offer ${dq} for ${native(dp, c)}: profit <b class="${dp - cost * dq >= 0 ? 'pos' : 'neg'}">${native(r2(dp - cost * dq), c)}</b>` : '';
-  return `<b class="${p >= 0 ? 'pos' : 'neg'}">Profit: ${native(p, c)} a piece</b>${perBox > 1 ? ` · ${native(r2(p * perBox), c)} a box` : ''}${cost > 0 ? ` · ${Math.round(p / cost * 100)}%` : ''}${perBox > 1 ? `<br>One piece costs you ${native(r2(cost), c)}` : ''}${offer}`;
+  const c = cur === 'USD' ? 'USD' : 'LL', k = keep > 0 ? keep : round5k(cost, c), p = r2(price - k);
+  const offer = dq > 1 && dp > 0 ? `<br>Offer ${dq} for ${native(dp, c)}: keep ${native(k * dq, c)} · profit <b class="${dp - k * dq >= 0 ? 'pos' : 'neg'}">${native(r2(dp - k * dq), c)}</b>` : '';
+  return `Each piece you sell: <b>${native(k, c)}</b> to buy again · <b class="${p >= 0 ? 'pos' : 'neg'}">${native(p, c)} profit</b>${perBox > 1 ? `<br>A full box: ${native(k * perBox, c)} to buy again · ${native(r2(p * perBox), c)} profit` : ''}${offer}${perBox > 1 || cost !== k ? `<br><span class="muted">Exact cost of one piece: ${native(r2(cost), c)}</span>` : ''}`;
 }
 function shopItemForm(it) {
   const box = it ? isBox(it) : true;
@@ -1362,7 +1372,9 @@ function shopItemForm(it) {
       <div><input name="dealQty" type="number" min="2" step="1" value="${it && +it.dealQty > 1 ? it.dealQty : ''}" placeholder="how many, e.g. 2"></div>
       <div><input name="dealPrice" type="number" min="0" step="any" value="${it && +it.dealQty > 1 ? it.dealPrice : ''}" placeholder="for, e.g. 90000"></div>
     </div>
-    <div class="profitbox" id="shopProfit">${it ? shopProfitText(it.cur, +it.cost, +it.price, box ? +it.perBox : 0, +it.dealQty || 0, +it.dealPrice || 0) : 'Write the prices to see your profit'}</div>
+    <label class="lbl">Keep aside for each piece (to buy it again)</label>
+    <input name="keep" type="number" min="0" step="any" value="${it ? keepOf(it) : ''}" placeholder="round number, e.g. 30000 — empty = automatic">
+    <div class="profitbox" id="shopProfit">${it ? shopProfitText(it.cur, +it.cost, +it.price, box ? +it.perBox : 0, +it.dealQty || 0, +it.dealPrice || 0, keepOf(it)) : 'Write the prices to see your profit'}</div>
     ${it ? '' : `<div class="m-box"><label class="lbl">How many boxes do you have now?</label><input name="boxes" type="number" min="0" step="1" value="0"></div>
     <div class="m-one"><label class="lbl">How many do you have now?</label><input name="qty" type="number" min="0" step="1" value="0"></div>
     <label class="lbl">Paid for them from</label>
@@ -1378,7 +1390,7 @@ document.addEventListener('input', e => {
   const per = box ? Math.floor(+v.perBox || 0) : 0;
   const cost = box ? (per > 0 ? +v.boxPrice / per : NaN) : +v.cost;
   const out = $('#shopProfit');
-  if (out) out.innerHTML = shopProfitText(v.cur, cost, +v.price, per, Math.floor(+v.dealQty || 0), +v.dealPrice || 0) || 'Write the prices to see your profit';
+  if (out) out.innerHTML = shopProfitText(v.cur, cost, +v.price, per, Math.floor(+v.dealQty || 0), +v.dealPrice || 0, +v.keep || 0) || 'Write the prices to see your profit';
 });
 document.addEventListener('change', e => { if (e.target.closest('form[data-form=shopitem]') && e.target.type === 'radio') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 document.addEventListener('change', e => {
@@ -1425,15 +1437,20 @@ function shopSellForm() {
 function pageShop() {
   const sh = SHOP(), owes = shopOwes();
   const soldLL = sum(sh.sales, s => toLL(+s.total, s.cur));
-  const profitLL = sum(sh.sales, s => toLL(saleProfit(s), s.cur));
+  const profitLL = sum(sh.sales.filter(s => s.paidOn), s => toLL(saleProfit(s), s.cur));
   const stockLL = sum(sh.items, it => toLL(Math.max(0, shopStock(it.id)) * +it.cost, it.cur));
+  // the two sides: money to buy again (from paid sales, less what you spent on new stock) and profit (paid sales)
+  const paid = sh.sales.filter(s => s.paidOn);
+  const keepLL = sum(paid, s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(sh.buys.filter(b => b.restock), b => toLL(+b.total, b.cur));
+  const SPd = savePeriod(), inP = d => d >= SPd.ps && d <= SPd.pe;
+  const profitP = sum(paid.filter(s => inP(s.paidOn)), s => toLL(saleProfit(s), s.cur));
   const owesLL = sum(owes, o => o.ll);
   const monthSales = sh.sales.filter(s => s.date.slice(0, 7) === YM);
   const itemRows = sh.items.map(it => {
     const st = shopStock(it.id), sold = sum(sh.sales.filter(s => s.item === it.id), s => +s.qty);
     return `<div class="ci ${st <= 0 ? 'late' : ''}">
       <div class="ibox" style="color:#F76B15">${ic('bag')}</div>
-      <div class="t"><b>${esc(it.name)}${it.forWho ? ` <span class="forwho">for ${esc(it.forWho)}</span>` : ''}</b><span>${st > 0 ? st + ' left' : 'None left — buy more'} · sold ${sold}<br>${isBox(it) ? `box of ${it.perBox}: ${native(+it.boxPrice, it.cur)} → ${native(r2(+it.cost), it.cur)} each` : `buy ${native(+it.cost, it.cur)}`} · sell ${native(+it.price, it.cur)}<br><b class="pos">+${native(r2(+it.price - +it.cost), it.cur)} a piece${isBox(it) ? ` · +${native(r2((+it.price - +it.cost) * it.perBox), it.cur)} a box` : ''}</b>${+it.dealQty > 1 ? `<br>Offer ${it.dealQty} for ${native(+it.dealPrice, it.cur)} (+${native(r2(+it.dealPrice - it.cost * it.dealQty), it.cur)})` : ''}</span></div>
+      <div class="t"><b>${esc(it.name)}${it.forWho ? ` <span class="forwho">for ${esc(it.forWho)}</span>` : ''}</b><span>${st > 0 ? st + ' left' : 'None left — buy more'} · sold ${sold}<br>${isBox(it) ? `box of ${it.perBox}: ${native(+it.boxPrice, it.cur)} → ${native(r2(+it.cost), it.cur)} each` : `buy ${native(+it.cost, it.cur)}`} · sell ${native(+it.price, it.cur)}<br>Each sold: keep <b>${native(keepOf(it), it.cur)}</b> · <b class="pos">+${native(r2(+it.price - keepOf(it)), it.cur)} profit</b>${+it.dealQty > 1 ? `<br>Offer ${it.dealQty} for ${native(+it.dealPrice, it.cur)}: keep ${native(keepOf(it) * it.dealQty, it.cur)} · +${native(r2(+it.dealPrice - keepOf(it) * it.dealQty), it.cur)} profit` : ''}</span></div>
       <button class="btn sm" data-act="shop-buy" data-id="${it.id}">${ic('plus', 14)} Bought more</button>
       <button class="iconbtn sm" data-act="shop-edit" data-id="${it.id}" title="Edit">${ic('edit', 15)}</button>
     </div>`;
@@ -1451,7 +1468,7 @@ function pageShop() {
   const histRows = hist.map(({ k, x }) => {
     const name = esc(shopItem(x.item)?.name || '?');
     const sub = k === 'sale'
-      ? `${fmtDay(x.date)} · ${esc(x.who)} · ${x.paidOn ? 'paid · ' + (x.acct === 'whish' ? 'Whish' : 'Cash') : 'not paid yet'} · profit ${native(saleProfit(x), x.cur)}`
+      ? `${fmtDay(x.date)} · ${esc(x.who)} · ${x.paidOn ? 'paid · ' + (x.acct === 'whish' ? 'Whish' : 'Cash') : 'not paid yet'} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}`
       : `${fmtDay(x.date)} · ${x.acct === 'none' ? 'paid before' : 'from ' + (x.acct === 'whish' ? 'Whish' : 'Cash')}`;
     return `<div class="tx"><div class="ibox" style="color:${k === 'sale' ? '#7CC743' : '#F76B15'}">${ic(k === 'sale' ? 'bag' : 'plus')}</div>
       <div class="t"><div>${k === 'sale' ? 'Sold' : 'Bought'} ${x.qty}× ${name}</div><div>${sub}</div></div>
@@ -1462,12 +1479,12 @@ function pageShop() {
     <div class="row gap6">${currencySeg()}<button class="btn dark" data-act="shop-new">${ic('plus', 16)} New item</button></div></div>
   <section class="card span3" style="margin-bottom:18px">
     <div class="stats shopstats">
-      <div><span class="muted sm">Sold this month</span><b>${money(sum(monthSales, s => toLL(+s.total, s.cur)))}</b></div>
-      <div><span class="muted sm">Profit (all time)</span><b class="${profitLL >= 0 ? 'pos' : 'neg'}">${money(profitLL)}</b></div>
-      <div><span class="muted sm">Family owes you</span><b>${money(owesLL)}</b></div>
-      <div><span class="muted sm">Stock (what you paid)</span><b>${money(stockLL)}</b></div>
+      <div class="side keep"><span class="muted sm">🟢 Money to buy stock again</span><b>${fLL(keepLL)}</b></div>
+      <div class="side prof"><span class="muted sm">🟡 Profit ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</span><b class="${profitP >= 0 ? 'pos' : 'neg'}">${fLL(profitP)}</b></div>
+      <div><span class="muted sm">Family owes you</span><b>${fLL(owesLL)}</b></div>
+      <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">All sold: ${money(soldLL)}. Shop money goes into Cash or Whish but is not added to your daily spending money.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Every paid sale is split: the keep-aside money goes to 🟢 (it goes down when you press <b>Bought more</b>), the rest is your 🟡 profit. Unpaid sales count when they pay. Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
@@ -2069,10 +2086,10 @@ document.addEventListener('submit', e => {
       const sh = SHOP();
       if (v.id) {
         const it = shopItem(v.id); if (!it) return;
-        Object.assign(it, { name, cur: v.cur, price: num('price'), ...deal, ...pr });
+        Object.assign(it, { name, cur: v.cur, price: num('price'), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) });
         save(); closeModal(); toast('Item saved'); render(); break;
       }
-      const it = { id: uid(), name, cur: v.cur, price: num('price'), forWho: (v.forWho || '').trim(), ...deal, ...pr };
+      const it = { id: uid(), name, cur: v.cur, price: num('price'), forWho: (v.forWho || '').trim(), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) };
       sh.items.push(it);
       const nb = Math.floor(num('boxes') || 0);
       const q = box ? nb * per : Math.floor(num('qty') || 0);
@@ -2085,7 +2102,7 @@ document.addEventListener('submit', e => {
       if (!(n > 0)) return toast('Write how many');
       const q = isBox(it) ? n * it.perBox : n;
       const total = v.total !== '' && num('total') >= 0 ? num('total') : isBox(it) ? r2(n * it.boxPrice) : r2(q * it.cost);
-      SHOP().buys.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total, cur: it.cur, acct: v.acct || 'none', ts: Date.now() });
+      SHOP().buys.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total, cur: it.cur, acct: v.acct || 'none', restock: true, ts: Date.now() });
       save(); closeModal(); toast(`+${q} ${it.name} · now ${shopStock(it.id)}`); render(); break;
     }
     case 'shopsell': {
@@ -2095,7 +2112,7 @@ document.addEventListener('submit', e => {
       const who = (v.who || '').trim(); if (!who) return toast('Write who bought it');
       const custom = v.each !== '' && num('each') >= 0;
       const later = v.acct === 'later';
-      SHOP().sales.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total: r2(custom ? q * num('each') : saleTotal(it, q)), cur: it.cur, costEach: +it.cost, who, paidOn: later ? null : v.date || TODAY, acct: later ? null : v.acct, ts: Date.now() });
+      SHOP().sales.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total: r2(custom ? q * num('each') : saleTotal(it, q)), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : v.date || TODAY, acct: later ? null : v.acct, ts: Date.now() });
       save(); toast(`Sold ${q}× ${it.name} to ${who}${later ? ' · pays later' : ''}${shopStock(it.id) < 0 ? ' · stock below 0!' : ''}`); render(); break;
     }
     case 'owe': {
@@ -2380,7 +2397,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);

@@ -658,3 +658,6 @@ h4.sect { margin: 24px 0 0; font-size: 15px; font-weight: 600; }
 .profitbox b.pos, .ci .t b.pos { color: #3d8a1f; display: inline; font-size: inherit; }
 .profitbox b.neg { color: var(--red); }
 .forwho { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: #fdebd0; color: #a8620a; font-size: 11.5px; font-weight: 600; vertical-align: 1px; }
+.shopstats .side.keep { background: #e4f6dc; }
+.shopstats .side.prof { background: #fff4d6; }
+.ci .t span b { display: inline; font-size: inherit; }
