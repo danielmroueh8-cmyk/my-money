@@ -388,6 +388,20 @@ function migrate(s) {
       for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
       s.m27 = true;
     }
+    if (!s.m29) {
+      // the user (20 Dec): Home money got mixed up — Cash, Whish and Neo all go back to 0 and the user types them in again (Fix a balance).
+      // Kept: the shop exactly as it is, the clients with 3 payments each (paid, already in the money the user types), the Whish saving plan progress.
+      try { localStorage.setItem('moneysite.beforeReset3', JSON.stringify(s)); } catch { /* ignore */ }
+      s.expenses = []; s.incomes = []; s.transfers = []; s.adjusts = []; s.owed = []; s.weeks = {}; s.leftoverAsked = {};
+      s.exchanges = (s.exchanges || []).filter(x => x.plan === 'whish').map(x => ({ ...x, before: true }));   // plan count only, no money
+      s.start = { ...DEFAULT_START(), 'whish:LL': 0 };
+      s.settings.startDate = '2026-12-20';
+      s.settings.dailyDays = { '2026-12-20': 0 };   // today's cash is in the balance the user types in
+      s.settings.clientsFrom = '2026-12-21';         // weeks 1–3 are in the typed balance; week 4 on adds to Cash when ticked
+      for (const c of s.clients) { const r = c.rounds[c.rounds.length - 1]; r.paid = r.paid || {}; for (const k of Object.keys(r.paid)) if (+k > 3) delete r.paid[k]; for (const i of [1, 2, 3]) if (!r.paid[i]) r.paid[i] = dueOf(r, i); }
+      for (const b of s.shop.buys) if (b.acct === 'cash' || b.acct === 'whish') b.acct = 'none';
+      s.m26 = true; s.m29 = true;
+    }
     if (!s.m26) {
       // the user (19 Dec): week 3 was ticked before the payment fix and did not reach Cash — back to 2 payments each; ticking week 3 now adds it to Cash
       for (const c of s.clients) { const r = c.rounds[c.rounds.length - 1]; for (const k of Object.keys(r.paid || {})) if (+k > 2) delete r.paid[k]; }
@@ -2446,7 +2460,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
