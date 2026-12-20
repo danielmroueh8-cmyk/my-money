@@ -377,6 +377,11 @@ function migrate(s) {
       if (!(s.adjusts || []).some(a => a.acct === 'whish' && a.cur === 'LL')) s.start['whish:LL'] = 1127900;
       s.m25 = true;
     }
+    if (!s.m28) {
+      // the user (20 Dec): Siham's 2× Cedars short showed 0 L.L — give 0-total sales their normal price
+      for (const x of s.shop.sales) if (!(+x.total > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.total = +it.dealQty > 1 && +it.dealPrice > 0 ? Math.floor(x.qty / it.dealQty) * +it.dealPrice + (x.qty % it.dealQty) * +it.price : x.qty * +it.price; }
+      s.m28 = true;
+    }
     if (!s.m27) {
       // the user (19 Dec): keep aside a round number per piece — Rimas 30,000, Cedars 70,000, Marlboro 145,000, Mu'assel 550,000
       for (const it of s.shop.items) if (!(+it.keep > 0)) it.keep = it.cur === 'USD' ? Math.round(+it.cost * 2) / 2 : Math.round((+it.cost || 0) / 5000) * 5000;
@@ -531,16 +536,17 @@ function events() {
     const ba = x.backAcct || x.acct;
     if (x.back && x.back <= TODAY) add({ date: x.back, type: 'oweback', title: `${x.who} paid you back`, sub: `${fmtDay(x.back)} · to ${acctOf(ba)?.short || ''}`, amount: +x.amount, cur: x.cur, sign: 1, id: x.id, ts: x.backTs || 0, acct: ba }, backEff(ba, x.cur, +x.amount));
   }
-  // shop: buying stock takes money out, a paid sale brings money in (not daily spending money)
+  // shop (the user, 20 Dec): sale money is kept aside (🟢 stock money + 🟡 profit), so it is NOT in Cash/Whish.
+  // Buying stock from the shop money ('shop') does not touch Cash/Whish either; only from Cash/Whish does.
+  // When a 2-week period ends, its profit is added to Cash on the first day of the next period.
   for (const b of S.shop?.buys || []) {
-    if (b.acct === 'none' || b.date > TODAY) continue;
+    if (b.acct === 'none' || b.acct === 'shop' || b.date > TODAY) continue;
     const nm = (S.shop.items.find(i => i.id === b.item) || {}).name || '?';
     add({ date: b.date, type: 'shopbuy', title: `Shop: bought ${b.qty}× ${nm}`, sub: `${fmtDay(b.date)} · ${acctOf(b.acct)?.short || ''}`, amount: +b.total, cur: b.cur, sign: -1, id: b.id, ts: b.ts || 0, acct: b.acct }, walletEff(b.acct, b.cur, -b.total));
   }
-  for (const x of S.shop?.sales || []) {
-    if (!x.paidOn || x.paidOn > TODAY) continue;
-    const nm = (S.shop.items.find(i => i.id === x.item) || {}).name || '?';
-    add({ date: x.paidOn, type: 'shopsale', title: `Shop: ${x.who} · ${x.qty}× ${nm}`, sub: `${fmtDay(x.paidOn)} · to ${acctOf(x.acct)?.short || ''}`, amount: +x.total, cur: x.cur, sign: 1, id: x.id, ts: x.paidTs || x.ts || 0, acct: x.acct }, backEff(x.acct, x.cur, +x.total));
+  for (const p of shopProfitPeriods()) {
+    if (p.pay > TODAY || !p.ll) continue;
+    add({ date: p.pay, type: 'shopprofit', title: 'Shop profit', sub: `${fmtDay(p.pay)} · profit of ${fmtDM(p.ps)} – ${fmtDM(p.pe)} · Cash`, amount: Math.round(p.ll), cur: 'LL', sign: 1, src: 'Shop profit', color: '#F5A524', ts: 0, acct: 'cash' }, eff('cash', 'LL', Math.round(p.ll)));
   }
   for (const t of S.transfers) {
     if (t.date > TODAY) continue;
@@ -558,7 +564,7 @@ function events() {
     add({ date: x.date, type: 'exchange', title: x.plan === 'whish' ? 'Whish saving ($ → L.L wallet)' : x.cur === 'LL' ? 'Changed L.L → $' : 'Changed $ → L.L', sub: `${fmtDay(x.date)} · ${(x.acct || 'cash') === 'whish' ? 'Whish' : 'Cash'}${x.note ? ' · ' + x.note : ''}`, amount: +x.amount, cur: x.cur, got: +x.got, toCur, sign: 0, id: x.id, ts: x.ts || 0, acct: x.acct || 'cash' },
       [{ k: `${x.acct || 'cash'}:${x.cur}`, v: -x.amount }, { k: `${x.acct || 'cash'}:${toCur}`, v: +x.got }]);
   }
-  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
+  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
   ev.sort((a, b) => b.date.localeCompare(a.date) || order[a.type] - order[b.type] || (b.ts || 0) - (a.ts || 0));
   ev.forEach(e => { e.ll = e.type === 'transfer' ? -toLL(e.fee, e.cur) : e.type === 'exchange' ? 0 : toLL(e.amount, e.cur) * e.sign; });
   return (EV = ev);
@@ -585,7 +591,7 @@ function weekSum(ws, days = 7) {
     if (e.date < ws || e.date > we) continue;
     w.list.push(e);
     const v = Math.abs(e.ll);
-    if (['daily', 'client', 'loan', 'income'].includes(e.type)) { w.inc += v; w.src[e.src] = (w.src[e.src] || 0) + v; }
+    if (['daily', 'client', 'loan', 'income', 'shopprofit'].includes(e.type)) { w.inc += v; w.src[e.src] = (w.src[e.src] || 0) + v; }
     else if (e.type === 'spend') { w.spent += v; w.cat[e.cat] = (w.cat[e.cat] || 0) + v; }
     else if (e.type === 'transfer' && e.fee) { w.spent += v; w.cat.fees = (w.cat.fees || 0) + v; }
     else if (e.type === 'lend') w.lent += v;
@@ -956,7 +962,7 @@ function txIcon(e) {
   if (e.type === 'exchange') return box('swap', '#2BB5A0');
   if (e.type === 'adjust') return box('edit', '#666');
   if (e.type === 'owe' || e.type === 'oweback') return box('hand', '#F5A524');
-  if (e.type === 'shopbuy' || e.type === 'shopsale') return box('bag', '#F76B15');
+  if (e.type === 'shopbuy' || e.type === 'shopsale' || e.type === 'shopprofit') return box('bag', '#F76B15');
   return box('coins', 'var(--dark)');
 }
 const DELETABLE = { owe: 'owed', oweback: 'owed', spend: 'expenses', income: 'incomes', transfer: 'transfers', adjust: 'adjusts', exchange: 'exchanges' };
@@ -1328,6 +1334,17 @@ const round5k = (c, cur = 'LL') => (cur === 'USD' ? Math.round(c * 2) / 2 : Math
 const keepOf = it => (+it.keep > 0 ? +it.keep : round5k(+it.cost || 0, it.cur));
 const saleKeep = s => (+s.keepEach > 0 ? +s.keepEach : (shopItem(s.item) ? keepOf(shopItem(s.item)) : +s.costEach || 0));
 const saleProfit = s => +s.total - saleKeep(s) * +s.qty;
+// profit of paid sales per 2-week saving period; 'pay' = the day it is added to Cash (first day of the next period)
+function shopProfitPeriods() {
+  const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, anchor = weekStart(S.settings.saveStart || '2026-11-20');
+  const by = {};
+  for (const x of S.shop?.sales || []) {
+    if (!x.paidOn) continue;
+    const k = Math.floor(daysBetween(anchor, x.paidOn) / len), ps = addDays(anchor, k * len);
+    (by[ps] ||= { ps, pe: addDays(ps, len - 1), pay: addDays(ps, len), ll: 0 }).ll += toLL(saleProfit(x), x.cur);
+  }
+  return Object.values(by).sort((a, b) => a.ps.localeCompare(b.ps));
+}
 // price of q pieces, using the offer (e.g. 2 for 90,000) for each full group
 const saleTotal = (it, q) => (+it.dealQty > 1 && +it.dealPrice > 0 ? Math.floor(q / it.dealQty) * +it.dealPrice + (q % it.dealQty) * +it.price : q * +it.price);
 const shopOwes = () => {
@@ -1398,6 +1415,17 @@ document.addEventListener('change', e => {
   const it = shopItem(e.target.value), w = e.target.form.who;
   if (it?.forWho) w.value = it.forWho; else if (SHOP().items.some(x => x.forWho && x.forWho === w.value)) w.value = '';
 });
+// the sell form keeps "Total price" up to date (item × how many, with the offer) until you type your own total
+document.addEventListener('input', e => {
+  const f = e.target.closest('form[data-form=shopsell]'); if (!f) return;
+  if (e.target.name === 'total') { e.target.dataset.auto = ''; return; }
+  shopSellAuto(f);
+});
+document.addEventListener('change', e => { const f = e.target.closest('form[data-form=shopsell]'); if (f && e.target.name === 'item') { f.total.dataset.auto = '1'; shopSellAuto(f); } });
+function shopSellAuto(f) {
+  const it = shopItem(f.querySelector('[name=item]:checked')?.value), q = Math.floor(+f.qty.value || 0);
+  if (it && f.total.dataset.auto && q > 0) f.total.value = saleTotal(it, q);
+}
 function shopBuyForm(it) {
   const box = isBox(it);
   return `<form data-form="shopbuy" class="sform" autocomplete="off">
@@ -1408,7 +1436,12 @@ function shopBuyForm(it) {
       <div><label class="lbl">Total paid (${it.cur === 'LL' ? 'L.L' : '$'}, optional)</label><input name="total" type="number" min="0" step="any" placeholder="${box ? it.boxPrice + ' × boxes' : it.cost + ' × how many'}"></div>
     </div>
     <label class="lbl">Paid from</label>
-    ${payChips('acct', false, true)}
+    <div class="achips">
+      <label class="achip"><input type="radio" name="acct" value="shop" checked><span><i class="pdot" style="background:#7CC743"></i>🟢 Shop money</span></label>
+      <label class="achip"><input type="radio" name="acct" value="cash"><span><i class="pdot" style="background:#2BB5A0"></i>Cash</span></label>
+      <label class="achip"><input type="radio" name="acct" value="whish"><span><i class="pdot" style="background:#A970FF"></i>Whish</span></label>
+    </div>
+    <div class="hint">🟢 Shop money = the money you kept aside from sales (does not touch your Cash or Whish).</div>
     <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
     <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn dark">${ic('plus', 16)} Add to stock</button></div>
   </form>`;
@@ -1422,7 +1455,7 @@ function shopSellForm() {
     <div class="achips">${items.map((it, i) => { const st = shopStock(it.id); return `<label class="achip"><input type="radio" name="item" value="${it.id}" ${i ? '' : 'checked'}><span>${esc(it.name)}${it.forWho ? ' (' + esc(it.forWho) + ')' : ''} · ${native(+it.price, it.cur)}${+it.dealQty > 1 ? ' · ' + it.dealQty + ' for ' + native(+it.dealPrice, it.cur) : ''} <small class="${st > 0 ? 'muted' : 'neg'}">(${st} left)</small></span></label>`; }).join('')}</div>
     <div class="two">
       <div><label class="lbl">How many?</label><input name="qty" type="number" min="1" step="1" value="1" required></div>
-      <div><label class="lbl">Other price? (each)</label><input name="each" type="number" min="0" step="any" placeholder="normal price"></div>
+      <div><label class="lbl">Total price</label><input name="total" type="number" min="0" step="any" value="${saleTotal(items[0], 1)}" data-auto="1"></div>
     </div>
     <label class="lbl">Who bought it?</label>
     <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho" value="${esc(items[0].forWho || '')}" required>
@@ -1441,7 +1474,8 @@ function pageShop() {
   const stockLL = sum(sh.items, it => toLL(Math.max(0, shopStock(it.id)) * +it.cost, it.cur));
   // the two sides: money to buy again (from paid sales, less what you spent on new stock) and profit (paid sales)
   const paid = sh.sales.filter(s => s.paidOn);
-  const keepLL = sum(paid, s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(sh.buys.filter(b => b.restock), b => toLL(+b.total, b.cur));
+  const keepLL = sum(paid, s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(sh.buys.filter(b => b.acct === 'shop'), b => toLL(+b.total, b.cur));
+  const lastP = shopProfitPeriods().filter(p => p.pay <= TODAY && p.ll).pop();
   const SPd = savePeriod(), inP = d => d >= SPd.ps && d <= SPd.pe;
   const profitP = sum(paid.filter(s => inP(s.paidOn)), s => toLL(saleProfit(s), s.cur));
   const owesLL = sum(owes, o => o.ll);
@@ -1457,8 +1491,8 @@ function pageShop() {
   }).join('');
   const owesRows = owes.map(o => `<div class="ci">
       <div class="avatar xs" style="background:#F5A524">${esc(o.who[0].toUpperCase())}</div>
-      <div class="t"><b>${esc(o.who)}</b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')}`).join(', ')}</span></div>
-      <div class="amt">${money(o.ll)}</div>
+      <div class="t"><b>${esc(o.who)}</b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
+      <div class="amt">${fLL(o.ll)}</div>
       <button class="btn lime sm" data-act="shop-paid" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button>
     </div>`).join('');
   const hist = [
@@ -1469,11 +1503,11 @@ function pageShop() {
     const name = esc(shopItem(x.item)?.name || '?');
     const sub = k === 'sale'
       ? `${fmtDay(x.date)} · ${esc(x.who)} · ${x.paidOn ? 'paid · ' + (x.acct === 'whish' ? 'Whish' : 'Cash') : 'not paid yet'} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}`
-      : `${fmtDay(x.date)} · ${x.acct === 'none' ? 'paid before' : 'from ' + (x.acct === 'whish' ? 'Whish' : 'Cash')}`;
+      : `${fmtDay(x.date)} · ${x.acct === 'none' ? 'paid before' : x.acct === 'shop' ? 'from 🟢 shop money' : 'from ' + (x.acct === 'whish' ? 'Whish' : 'Cash')}`;
     return `<div class="tx"><div class="ibox" style="color:${k === 'sale' ? '#7CC743' : '#F76B15'}">${ic(k === 'sale' ? 'bag' : 'plus')}</div>
       <div class="t"><div>${k === 'sale' ? 'Sold' : 'Bought'} ${x.qty}× ${name}</div><div>${sub}</div></div>
       <div class="amt ${k === 'sale' ? 'pos' : 'neg'}">${k === 'sale' ? '+' : '-'}${native(+x.total, x.cur)}</div>
-      <button class="iconbtn sm del" data-act="shop-del" data-kind="${k}" data-id="${x.id}" title="Delete">${ic('trash', 15)}</button></div>`;
+      ${k === 'sale' ? `<button class="iconbtn sm" data-act="shop-edit-sale" data-id="${x.id}" title="Edit">${ic('edit', 15)}</button>` : ''}<button class="iconbtn sm del" data-act="shop-del" data-kind="${k}" data-id="${x.id}" title="Delete">${ic('trash', 15)}</button></div>`;
   }).join('');
   return `<div class="page-head"><div><h2>My Shop</h2><p>Your room market: what you have, what you sold, and who in the family still owes you.</p></div>
     <div class="row gap6">${currencySeg()}<button class="btn dark" data-act="shop-new">${ic('plus', 16)} New item</button></div></div>
@@ -1484,12 +1518,12 @@ function pageShop() {
       <div><span class="muted sm">Family owes you</span><b>${fLL(owesLL)}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Every paid sale is split: the keep-aside money goes to 🟢 (it goes down when you press <b>Bought more</b>), the rest is your 🟡 profit. Unpaid sales count when they pay. Stock now (what you paid): ${fLL(stockLL)}.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every paid sale is split into 🟢 (to buy stock again) and 🟡 profit. On ${fmtDay(addDays(SPd.pe, 1))} the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.${lastP ? ` Last time: ${fLL(lastP.ll)} added on ${fmtDay(lastP.pay)}.` : ''} Unpaid sales count when they pay. Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
     <div style="display:grid;gap:18px">
-      <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${money(owesLL)}</span>` : ''}</div>
+      <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
         ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
         ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>
@@ -1865,16 +1899,31 @@ document.addEventListener('click', e => {
       break;
     }
     case 'shop-buy': { const it = shopItem(d.id); if (it) openModal(`Bought more ${esc(it.name)}`, shopBuyForm(it)); break; }
+    case 'shop-edit-sale': {
+      const x = SHOP().sales.find(z => z.id === d.id); if (!x) return;
+      openModal(`Edit sale · ${esc(shopItem(x.item)?.name || '?')}`, `<form data-form="shopsaleedit" class="sform" autocomplete="off">
+        <input type="hidden" name="id" value="${x.id}">
+        <div class="two">
+          <div><label class="lbl">How many?</label><input name="qty" type="number" min="1" step="1" value="${x.qty}" required></div>
+          <div><label class="lbl">Total price (${x.cur === 'LL' ? 'L.L' : '$'})</label><input name="total" type="number" min="0" step="any" value="${x.total}" required></div>
+        </div>
+        <label class="lbl">Who bought it?</label><input name="who" maxlength="30" value="${esc(x.who)}" required>
+        <div class="hint">Normal price for ${x.qty}: ${native(saleTotal(shopItem(x.item) || { price: 0 }, +x.qty), x.cur)}</div>
+        <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn dark">${ic('check', 16)} Save</button></div>
+      </form>`);
+      break;
+    }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
     case 'shop-paid': {
       const o = shopOwes().find(x => x.who === d.who); if (!o) return;
       const curs = [...new Set(o.list.map(s => s.cur))];
       const tot = curs.map(c => native(sum(o.list.filter(s => s.cur === c), s => +s.total), c)).join(' + ');
       openModal(`Did ${esc(o.who)} pay you?`, `<p class="muted" style="margin-top:0"><b style="color:var(--ink)">${esc(o.who)}</b> owes you <b style="color:var(--ink)">${tot}</b> for ${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')}`).join(', ')}.</p>
-        <label class="lbl">Where did the money go?</label>
+        <p class="muted sm" style="margin:0 0 8px">The money is kept aside for the shop (🟢 + 🟡), not added to your Cash or Whish.</p>
+        <label class="lbl">How did they pay?</label>
         <div class="backpick">
-          <button class="potbtn big" data-act="shop-paid-ok" data-who="${esc(o.who)}" data-acct="cash" style="--pc:#2BB5A0"><span class="pcheck">${ic('cash', 18)}</span><span class="pb-txt"><span class="pb-t">To Cash</span><span class="pb-s">Cash + ${tot}</span></span></button>
-          <button class="potbtn big" data-act="shop-paid-ok" data-who="${esc(o.who)}" data-acct="whish" style="--pc:#A970FF"><span class="pcheck">${ic('phone', 18)}</span><span class="pb-txt"><span class="pb-t">To Whish</span><span class="pb-s">Whish $${curs.includes('LL') ? ' (L.L changed at ' + fLL(whishRate()) + ')' : ''}</span></span></button>
+          <button class="potbtn big" data-act="shop-paid-ok" data-who="${esc(o.who)}" data-acct="cash" style="--pc:#2BB5A0"><span class="pcheck">${ic('cash', 18)}</span><span class="pb-txt"><span class="pb-t">Cash</span><span class="pb-s">${tot}</span></span></button>
+          <button class="potbtn big" data-act="shop-paid-ok" data-who="${esc(o.who)}" data-acct="whish" style="--pc:#A970FF"><span class="pcheck">${ic('phone', 18)}</span><span class="pb-txt"><span class="pb-t">Whish</span><span class="pb-s">${tot}</span></span></button>
         </div>
         <div class="formbtns"><button class="btn ghost" data-act="close">Cancel</button></div>`);
       break;
@@ -2102,17 +2151,24 @@ document.addEventListener('submit', e => {
       if (!(n > 0)) return toast('Write how many');
       const q = isBox(it) ? n * it.perBox : n;
       const total = v.total !== '' && num('total') >= 0 ? num('total') : isBox(it) ? r2(n * it.boxPrice) : r2(q * it.cost);
-      SHOP().buys.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total, cur: it.cur, acct: v.acct || 'none', restock: true, ts: Date.now() });
+      SHOP().buys.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total, cur: it.cur, acct: v.acct || 'shop', restock: true, ts: Date.now() });
       save(); closeModal(); toast(`+${q} ${it.name} · now ${shopStock(it.id)}`); render(); break;
+    }
+    case 'shopsaleedit': {
+      const x = SHOP().sales.find(z => z.id === v.id); if (!x) return;
+      const q = Math.floor(num('qty') || 0); if (!(q > 0)) return toast('Write how many');
+      if (!(num('total') >= 0) || v.total === '') return toast('Write the total price');
+      Object.assign(x, { qty: q, total: r2(num('total')), who: (v.who || '').trim() || x.who });
+      save(); closeModal(); toast('Sale saved'); render(); break;
     }
     case 'shopsell': {
       const it = shopItem(v.item); if (!it) return toast('Choose what you sold');
       const q = Math.floor(num('qty') || 0);
       if (!(q > 0)) return toast('Write how many');
       const who = (v.who || '').trim(); if (!who) return toast('Write who bought it');
-      const custom = v.each !== '' && num('each') >= 0;
+      const total = v.total !== '' && num('total') > 0 ? num('total') : saleTotal(it, q);
       const later = v.acct === 'later';
-      SHOP().sales.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total: r2(custom ? q * num('each') : saleTotal(it, q)), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : v.date || TODAY, acct: later ? null : v.acct, ts: Date.now() });
+      SHOP().sales.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total: r2(total), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : v.date || TODAY, acct: later ? null : v.acct, ts: Date.now() });
       save(); toast(`Sold ${q}× ${it.name} to ${who}${later ? ' · pays later' : ''}${shopStock(it.id) < 0 ? ' · stock below 0!' : ''}`); render(); break;
     }
     case 'owe': {
@@ -2397,7 +2453,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
