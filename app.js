@@ -1339,8 +1339,7 @@ function shopProfitPeriods() {
   const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, anchor = weekStart(S.settings.saveStart || '2026-11-20');
   const by = {};
   for (const x of S.shop?.sales || []) {
-    if (!x.paidOn) continue;
-    const k = Math.floor(daysBetween(anchor, x.paidOn) / len), ps = addDays(anchor, k * len);
+    const k = Math.floor(daysBetween(anchor, x.date) / len), ps = addDays(anchor, k * len);
     (by[ps] ||= { ps, pe: addDays(ps, len - 1), pay: addDays(ps, len), ll: 0 }).ll += toLL(saleProfit(x), x.cur);
   }
   return Object.values(by).sort((a, b) => a.ps.localeCompare(b.ps));
@@ -1470,14 +1469,14 @@ function shopSellForm() {
 function pageShop() {
   const sh = SHOP(), owes = shopOwes();
   const soldLL = sum(sh.sales, s => toLL(+s.total, s.cur));
-  const profitLL = sum(sh.sales.filter(s => s.paidOn), s => toLL(saleProfit(s), s.cur));
+  const profitLL = sum(sh.sales, s => toLL(saleProfit(s), s.cur));
   const stockLL = sum(sh.items, it => toLL(Math.max(0, shopStock(it.id)) * +it.cost, it.cur));
   // the two sides: money to buy again (from paid sales, less what you spent on new stock) and profit (paid sales)
-  const paid = sh.sales.filter(s => s.paidOn);
+  const paid = sh.sales; // every sale counts at once, paid or not
   const keepLL = sum(paid, s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(sh.buys.filter(b => b.acct === 'shop'), b => toLL(+b.total, b.cur));
   const lastP = shopProfitPeriods().filter(p => p.pay <= TODAY && p.ll).pop();
   const SPd = savePeriod(), inP = d => d >= SPd.ps && d <= SPd.pe;
-  const profitP = sum(paid.filter(s => inP(s.paidOn)), s => toLL(saleProfit(s), s.cur));
+  const profitP = sum(paid.filter(s => inP(s.date)), s => toLL(saleProfit(s), s.cur));
   const owesLL = sum(owes, o => o.ll);
   const monthSales = sh.sales.filter(s => s.date.slice(0, 7) === YM);
   const itemRows = sh.items.map(it => {
@@ -1502,7 +1501,7 @@ function pageShop() {
   const histRows = hist.map(({ k, x }) => {
     const name = esc(shopItem(x.item)?.name || '?');
     const sub = k === 'sale'
-      ? `${fmtDay(x.date)} · ${esc(x.who)} · ${x.paidOn ? 'paid · ' + (x.acct === 'whish' ? 'Whish' : 'Cash') : 'not paid yet'} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}`
+      ? `${fmtDay(x.date)} · ${esc(x.who)} · ${x.paidOn ? 'paid' : 'not paid yet'} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}`
       : `${fmtDay(x.date)} · ${x.acct === 'none' ? 'paid before' : x.acct === 'shop' ? 'from 🟢 shop money' : 'from ' + (x.acct === 'whish' ? 'Whish' : 'Cash')}`;
     return `<div class="tx"><div class="ibox" style="color:${k === 'sale' ? '#7CC743' : '#F76B15'}">${ic(k === 'sale' ? 'bag' : 'plus')}</div>
       <div class="t"><div>${k === 'sale' ? 'Sold' : 'Bought'} ${x.qty}× ${name}</div><div>${sub}</div></div>
@@ -1518,7 +1517,7 @@ function pageShop() {
       <div><span class="muted sm">Family owes you</span><b>${fLL(owesLL)}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every paid sale is split into 🟢 (to buy stock again) and 🟡 profit. On ${fmtDay(addDays(SPd.pe, 1))} the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.${lastP ? ` Last time: ${fLL(lastP.ll)} added on ${fmtDay(lastP.pay)}.` : ''} Unpaid sales count when they pay. Stock now (what you paid): ${fLL(stockLL)}.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. On ${fmtDay(addDays(SPd.pe, 1))} the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.${lastP ? ` Last time: ${fLL(lastP.ll)} added on ${fmtDay(lastP.pay)}.` : ''} Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
@@ -1919,19 +1918,13 @@ document.addEventListener('click', e => {
       const curs = [...new Set(o.list.map(s => s.cur))];
       const tot = curs.map(c => native(sum(o.list.filter(s => s.cur === c), s => +s.total), c)).join(' + ');
       openModal(`Did ${esc(o.who)} pay you?`, `<p class="muted" style="margin-top:0"><b style="color:var(--ink)">${esc(o.who)}</b> owes you <b style="color:var(--ink)">${tot}</b> for ${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')}`).join(', ')}.</p>
-        <p class="muted sm" style="margin:0 0 8px">The money is kept aside for the shop (🟢 + 🟡), not added to your Cash or Whish.</p>
-        <label class="lbl">How did they pay?</label>
-        <div class="backpick">
-          <button class="potbtn big" data-act="shop-paid-ok" data-who="${esc(o.who)}" data-acct="cash" style="--pc:#2BB5A0"><span class="pcheck">${ic('cash', 18)}</span><span class="pb-txt"><span class="pb-t">Cash</span><span class="pb-s">${tot}</span></span></button>
-          <button class="potbtn big" data-act="shop-paid-ok" data-who="${esc(o.who)}" data-acct="whish" style="--pc:#A970FF"><span class="pcheck">${ic('phone', 18)}</span><span class="pb-txt"><span class="pb-t">Whish</span><span class="pb-s">${tot}</span></span></button>
-        </div>
-        <div class="formbtns"><button class="btn ghost" data-act="close">Cancel</button></div>`);
+        <p class="muted sm" style="margin:0 0 8px">It is already counted in 🟢 and 🟡. This only marks it as paid — your Cash and Whish do not change.</p>
+        <div class="formbtns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn lime" data-act="shop-paid-ok" data-who="${esc(o.who)}">${ic('check', 16)} Yes, paid</button></div>`);
       break;
     }
     case 'shop-paid-ok': {
-      const acct = d.acct === 'whish' ? 'whish' : 'cash';
-      for (const x of SHOP().sales) if (!x.paidOn && x.who === d.who) { x.paidOn = TODAY; x.paidTs = Date.now(); x.acct = acct; }
-      save(); closeModal(); toast(`${d.who} paid → ${acct === 'whish' ? 'Whish' : 'Cash'} ✓`); render(); break;
+      for (const x of SHOP().sales) if (!x.paidOn && x.who === d.who) { x.paidOn = TODAY; x.paidTs = Date.now(); x.acct = x.acct || 'cash'; }
+      save(); closeModal(); toast(`${d.who} paid ✓`); render(); break;
     }
     case 'shop-del': {
       const sh = SHOP(), coll = d.kind === 'sale' ? 'sales' : 'buys';
