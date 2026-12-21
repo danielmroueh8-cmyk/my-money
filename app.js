@@ -388,6 +388,11 @@ function migrate(s) {
       for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
       s.m27 = true;
     }
+    if (!s.m31) {
+      // the user (21 Dec): Sunday 800,000 (Sun + Mon), Monday 0. Sun 20 Dec stays 0 (already in the typed balance)
+      s.settings.sunDouble = true;
+      s.m31 = true;
+    }
     if (!s.m30) {
       for (const it of s.shop.items) if (it.low == null) it.low = /rimas/i.test(it.name) ? 5 : -1;
       s.m30 = true;
@@ -526,7 +531,9 @@ function events() {
   if (dailyFirst()) {
     const days = s.dailyDays || {};
     for (let d = dailyFirst(); d <= TODAY; d = addDays(d, 1)) {
-      const amt = d in days ? +days[d] || 0 : dailyAt(d);
+      // the user (21 Dec): every Sunday gets Sunday + Monday (800,000), Monday gets nothing
+      const dow = toDate(d).getDay();
+      const amt = d in days ? +days[d] || 0 : s.sunDouble && dow === 0 ? dailyAt(d) + dailyAt(addDays(d, 1)) : s.sunDouble && dow === 1 ? 0 : dailyAt(d);
       if (amt > 0) add({ date: d, type: 'daily', title: 'Daily income', sub: fmtDay(d), amount: amt, cur: 'LL', sign: 1, src: 'Daily income', color: '#1F4A17', acct: A.daily }, eff(A.daily, 'LL', amt));
     }
   }
@@ -1630,6 +1637,7 @@ function pageSettings() {
           <div><label class="lbl">Daily income (L.L)</label><input name="dailyAmount" type="number" min="0" step="any" value="${dailyHistory().slice(-1)[0]?.amount || 0}"></div>
           <div><label class="lbl">From</label><input name="dailyFrom" type="date" value="${dailyHistory().slice(-1)[0]?.from || TODAY}"></div>
         </div>
+        <label class="lbl"><input type="checkbox" name="sunDouble" ${s.sunDouble ? 'checked' : ''} style="width:auto;margin-right:6px">Sunday gets 2 days (Sunday + Monday), Monday gets nothing</label>
         <h4 class="sect">Where money goes</h4>
         <div class="two">
           <div><label class="lbl">Daily income goes to</label>${acctSelect('a_daily', A.daily)}</div>
@@ -2345,6 +2353,7 @@ document.addEventListener('submit', e => {
       else if (from === last.from) last.amount = amt;
       else if (amt !== +last.amount || from !== last.from) { if (from > last.from) hist.push({ from, amount: amt }); else { last.from = from; last.amount = amt; } }
       S.settings.dailyHistory = hist.sort((a, b) => a.from.localeCompare(b.from));
+      S.settings.sunDouble = !!v.sunDouble;
       save(); toast('Settings saved'); render(); break;
     }
   }
@@ -2537,7 +2546,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
