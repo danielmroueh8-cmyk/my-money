@@ -661,3 +661,6 @@ h4.sect { margin: 24px 0 0; font-size: 15px; font-weight: 600; }
 .shopstats .side.keep { background: #e4f6dc; }
 .shopstats .side.prof { background: #fff4d6; }
 .ci .t span b { display: inline; font-size: inherit; }
+
+.numhint{font-size:15px;font-weight:700;color:#3d8a1f;margin:4px 2px 0;min-height:0}
+.numhint:empty{display:none}
