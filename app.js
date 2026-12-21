@@ -1441,7 +1441,12 @@ function shopItemForm(it) {
     <div class="profitbox" id="shopProfit">${it ? shopProfitText(it.cur, +it.cost, +it.price, box ? +it.perBox : 0, +it.dealQty || 0, +it.dealPrice || 0, keepOf(it)) : 'Write the prices to see your profit'}</div>
     ${it ? '' : `<div class="m-box"><label class="lbl">How many boxes do you have now?</label><input name="boxes" type="number" min="0" step="1" value="0"></div>
     <div class="m-one"><label class="lbl">How many do you have now?</label><input name="qty" type="number" min="0" step="1" value="0"></div>
-    <div class="hint">Stock you already have — your Cash, Whish and Neo do not change.</div>`}
+    <label class="lbl">Paid for them from</label>
+    <div class="achips">
+      <label class="achip"><input type="radio" name="acct" value="cash" checked><span><i class="pdot" style="background:#2BB5A0"></i>Cash</span></label>
+      <label class="achip"><input type="radio" name="acct" value="none"><span><i class="pdot" style="background:#A3A39E"></i>Already paid before</span></label>
+    </div>
+    <div class="hint">A new item is paid from your <b>Cash</b>. Later, <b>Bought more</b> of it is paid from 🟢 money to buy stock again.</div>`}
     <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn dark">${ic('check', 16)} Save</button></div>
   </form>`;
 }
@@ -2239,7 +2244,7 @@ document.addEventListener('submit', e => {
       sh.items.push(it);
       const nb = Math.floor(num('boxes') || 0);
       const q = box ? nb * per : Math.floor(num('qty') || 0);
-      if (q > 0) sh.buys.push({ id: uid(), date: TODAY, item: it.id, qty: q, total: box ? r2(nb * it.boxPrice) : r2(q * it.cost), cur: it.cur, acct: 'none', ts: Date.now() });
+      if (q > 0) sh.buys.push({ id: uid(), date: TODAY, item: it.id, qty: q, total: box ? r2(nb * it.boxPrice) : r2(q * it.cost), cur: it.cur, acct: v.acct === 'cash' ? 'cash' : 'none', ts: Date.now() });
       save(); closeModal(); toast(`Added ${name}${q > 0 ? ' · ' + q + ' in stock' : ''}`); render(); break;
     }
     case 'shopbuy': {
