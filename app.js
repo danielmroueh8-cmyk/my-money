@@ -1554,7 +1554,7 @@ function buyerRows(list) {
   return `<div class="people">${list.map(p => `<div class="prow">
       <div class="t"><b>${esc(p.who)}</b><span>${p.n} ${p.n === 1 ? "piece" : "pieces"} · last ${fmtDM(p.last)} · ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}: ${fLL(p.p2)}</span></div>
       <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.owes ? `<span class="neg">owes ${fLL(p.owes)}</span>` : 'all paid'}</span></div>
-    </div>`).join('')}</div>`;
+    </div>`).join('')}<div class="prow ptot"><div class="t"><b>Total · ${list.length} ${list.length === 1 ? 'person' : 'people'}</b><span>${sum(list, p => p.n)} pieces</span></div><div class="pamt"><b>${fLL(sum(list, p => p.ll))}</b><span>${sum(list, p => p.owes) ? `<span class="neg">owes ${fLL(sum(list, p => p.owes))}</span>` : 'all paid'}</span></div></div></div>`;
 }
 function pageShop() {
   const sh = SHOP(), owes = shopOwes();
@@ -1718,6 +1718,7 @@ function pageShopDays() {
   const pProfit = sum(pT, t => t.profit), pDays = Math.max(1, daysBetween(SPd.ps, TODAY < SPd.pe ? TODAY : SPd.pe) + 1);
   const bestDay = list.map(d => ({ d, t: tot(days[d]) })).sort((a, b) => b.t.profit - a.t.profit)[0];
   const t0 = days[TODAY] ? tot(days[TODAY]) : null;
+  const tAll = tot({ sales: sh.sales, buys: sh.buys.filter(b => b.acct === 'shop') }), nPeople = shopBuyers().length;
   const cards = list.map(d => {
     const ds = days[d], t = tot(ds);
     const rows = [...ds.sales.sort((a, b) => (b.ts || 0) - (a.ts || 0)).map(x => `<div class="tx"><div class="ibox" style="color:#7CC743">${ic('bag')}</div>
@@ -1750,6 +1751,15 @@ function pageShopDays() {
       <div class="side prof"><span class="muted sm">🟡 Profit ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</span><b class="pos">${fLL(pProfit)}</b></div>
       <div><span class="muted sm">Average profit a day</span><b>${fLL(Math.round(pProfit / pDays / 1000) * 1000)}</b></div>
       <div><span class="muted sm">Best day</span><b>${bestDay ? fmtDM(bestDay.d) + ' · ' + fLL(bestDay.t.profit) : '—'}</b></div>
+    </div>
+  </section>
+  <section class="card span3" style="margin-bottom:18px">
+    <div class="chead"><div class="ibox">${ic('receipt')}</div><h3>Total of all days</h3><span class="pill">${list.length} ${list.length === 1 ? 'day' : 'days'} · ${tAll.n} sold · ${nPeople} ${nPeople === 1 ? 'person' : 'people'}</span></div>
+    <div class="stats shopstats">
+      <div><span class="muted sm">Sold for</span><b>${fLL(tAll.ll)}</b></div>
+      <div class="side keep"><span class="muted sm">🟢 To buy stock</span><b>${fLL(tAll.keep)}</b></div>
+      <div class="side prof"><span class="muted sm">🟡 Profit</span><b class="pos">${fLL(tAll.profit)}</b></div>
+      <div><span class="muted sm">Still not paid</span><b class="${tAll.later ? 'neg' : ''}">${fLL(tAll.later)}</b></div>
     </div>
   </section>
   <div class="spend-grid">

@@ -766,3 +766,5 @@ nav.tabs .ti { display: none; }
 .prow .t span, .prow .pamt span { font-size: 13px; color: var(--muted); }
 .prow .pamt { text-align: right; display: flex; flex-direction: column; flex: none; }
 .prow .pamt b { font-size: 15px; }
+
+.prow.ptot { border-top: 1.5px dashed #cfcfc8; margin-top: 4px; padding-top: 9px; }
