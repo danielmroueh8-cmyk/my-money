@@ -1726,10 +1726,12 @@ function pageShopDays() {
   </div>`;
 }
 
-let SUMOFF = 0;   // 0 = these 2 weeks, 1 = the 2 weeks before, ...
+let SUMOFF = 0;   // 0 = these 4 weeks, 1 = the 4 weeks before, ...
 function summaryBlock() {
-  const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, cur = savePeriod();
-  const per = off => { const ps = addDays(cur.ps, -len * off); return { ps, pe: addDays(ps, len - 1) }; };
+  // the user (22 Dec): the summary is every 4 weeks (Neo saving stays every 2 weeks); 4-week blocks from the same Friday as the savings
+  const len = 28, anchor = weekStart(S.settings.saveStart || '2026-11-20');
+  const curPs = addDays(anchor, len * Math.max(0, Math.floor(daysBetween(anchor, TODAY) / len)));
+  const per = off => { const ps = addDays(curPs, -len * off); return { ps, pe: addDays(ps, len - 1) }; };
   const P = per(SUMOFF), Q = per(SUMOFF + 1);
   const calc = ({ ps, pe }) => {
     const ev = events().filter(e => e.date >= ps && e.date <= pe && e.date <= TODAY);
@@ -1756,11 +1758,11 @@ function summaryBlock() {
       <div class="sumbar"><i style="width:${total ? Math.max(3, Math.round(v / total * 100)) : 0}%;background:${c}"></i></div></div>`).join('');
   const diff = (x, y, goodUp = true) => { const d = x - y; if (!y && !x) return ''; const up = d >= 0; return `<small class="${up === goodUp ? 'pos' : 'neg'}">${up ? '▲' : '▼'} ${money(Math.abs(d))} vs before</small>`; };
   const now = SUMOFF === 0;
-  return `<h3 class="sumtitle">2-week summary</h3>
+  return `<h3 class="sumtitle">4-week summary</h3>
   <div class="sumnav card">
-    <button class="iconbtn" data-act="sum-prev" title="2 weeks before">‹</button>
-    <div><b>${fmtDM(P.ps)} – ${fmtDM(P.pe)}</b><span class="muted sm">${now ? 'Now · ' + Math.max(0, daysBetween(TODAY, P.pe)) + ' days left' : SUMOFF === 1 ? 'Last 2 weeks' : SUMOFF * 2 + ' weeks ago'}</span></div>
-    <button class="iconbtn" data-act="sum-next" title="2 weeks after" ${now ? 'disabled' : ''}>›</button>
+    <button class="iconbtn" data-act="sum-prev" title="4 weeks before">‹</button>
+    <div><b>${fmtDM(P.ps)} – ${fmtDM(P.pe)}</b><span class="muted sm">${now ? 'Now · ' + Math.max(0, daysBetween(TODAY, P.pe)) + ' days left' : SUMOFF === 1 ? 'Last 4 weeks' : SUMOFF * 4 + ' weeks ago'}</span></div>
+    <button class="iconbtn" data-act="sum-next" title="4 weeks after" ${now ? 'disabled' : ''}>›</button>
   </div>
   <section class="card sumhead">
     <div class="stats">
@@ -1769,7 +1771,7 @@ function summaryBlock() {
       <div><span class="muted sm">Left over</span><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '-'}${money(Math.abs(net))}</b>${diff(net, bnet)}</div>
       <div><span class="muted sm">Saved in Neo</span><b>${fUSD(a.neo)}</b>${a.whish.length ? `<small class="muted">+ Whish saving ×${a.whish.length}</small>` : ''}</div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">${net >= bnet ? '👍 Better than the 2 weeks before.' : '⚠️ Less left over than the 2 weeks before.'}</p>
+    <p class="muted sm" style="margin:10px 2px 0">${net >= bnet ? '👍 Better than the 4 weeks before.' : '⚠️ Less left over than the 4 weeks before.'}</p>
   </section>
   <div class="grid2 sumgrid">
     <section class="card"><div class="chead"><div class="ibox" style="color:#3d8a1f">${ic('plus')}</div><h3>Came in</h3><span class="pill">${money(a.tin)}</span></div>
@@ -1782,7 +1784,7 @@ function summaryBlock() {
         <div><span class="muted sm">Sold</span><b>${a.shop.n} pieces</b></div>
         <div><span class="muted sm">Sold for</span><b>${fLL(a.shop.ll)}</b></div>
         <div class="side prof"><span class="muted sm">🟡 Profit</span><b class="pos">${fLL(a.shop.profit)}</b></div>
-        <div><span class="muted sm">2 weeks before</span><b>${fLL(b.shop.profit)}</b></div>
+        <div><span class="muted sm">4 weeks before</span><b>${fLL(b.shop.profit)}</b></div>
       </div></section>
   </div>`;
 }
