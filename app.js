@@ -934,7 +934,6 @@ function pageOverview() {
           <button class="btn lime" data-act="add-income">${ic('plus', 16)} Income</button>
           <button class="btn" data-act="transfer">${ic('swap', 16)} Move money</button>
           <button class="btn" data-act="add-owe">${ic('hand', 16)} Paid for someone</button>
-          <a class="btn" href="#summary">${ic('calendar', 16)} 2-week summary</a>
         </div>
         <a class="round-arrow" href="#weeks" title="See all weeks">${ic('arrow', 26)}</a>
       </div>
@@ -1610,6 +1609,8 @@ function pageWeeks() {
     <section class="card kpi"><div class="lbl">Saved in Neo</div><div class="v">${fUSD(t.neoUSD)}</div><div class="muted sm">${S.pots.map(p => esc(p.name)).join(' · ')}</div></section>
     <section class="card kpi"><div class="lbl">Whish + Cash</div><div class="v">${money(t.total - t.neoUSD * rate())}</div><div class="muted sm">money for spending</div></section>
   </div>
+  ${summaryBlock()}
+  <h3 class="sumtitle">All weeks</h3>
   <section class="card">
     ${list.length ? list.map(weekRow).join('') : emptyBox('calendar', `Your first week starts on <b>${fmtDay(first)}</b>.`)}
   </section>`;
@@ -1726,7 +1727,7 @@ function pageShopDays() {
 }
 
 let SUMOFF = 0;   // 0 = these 2 weeks, 1 = the 2 weeks before, ...
-function pageSummary() {
+function summaryBlock() {
   const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, cur = savePeriod();
   const per = off => { const ps = addDays(cur.ps, -len * off); return { ps, pe: addDays(ps, len - 1) }; };
   const P = per(SUMOFF), Q = per(SUMOFF + 1);
@@ -1755,8 +1756,7 @@ function pageSummary() {
       <div class="sumbar"><i style="width:${total ? Math.max(3, Math.round(v / total * 100)) : 0}%;background:${c}"></i></div></div>`).join('');
   const diff = (x, y, goodUp = true) => { const d = x - y; if (!y && !x) return ''; const up = d >= 0; return `<small class="${up === goodUp ? 'pos' : 'neg'}">${up ? '▲' : '▼'} ${money(Math.abs(d))} vs before</small>`; };
   const now = SUMOFF === 0;
-  return `<div class="page-head"><div><h2>2-week summary</h2><p>Everything that came in, went out and was saved.</p></div>
-    <div class="row gap6">${currencySeg()}</div></div>
+  return `<h3 class="sumtitle">2-week summary</h3>
   <div class="sumnav card">
     <button class="iconbtn" data-act="sum-prev" title="2 weeks before">‹</button>
     <div><b>${fmtDM(P.ps)} – ${fmtDM(P.pe)}</b><span class="muted sm">${now ? 'Now · ' + Math.max(0, daysBetween(TODAY, P.pe)) + ' days left' : SUMOFF === 1 ? 'Last 2 weeks' : SUMOFF * 2 + ' weeks ago'}</span></div>
@@ -1787,7 +1787,7 @@ function pageSummary() {
   </div>`;
 }
 
-const PAGES = { summary: pageSummary, shopdays: pageShopDays, overview: pageOverview, clients: pageClients, accounts: pageAccounts, inout: pageInOut, shop: pageShop, weeks: pageWeeks, settings: pageSettings };
+const PAGES = { shopdays: pageShopDays, overview: pageOverview, clients: pageClients, accounts: pageAccounts, inout: pageInOut, shop: pageShop, weeks: pageWeeks, settings: pageSettings };
 
 /* =========================================================
    MODALS & TOAST
@@ -2073,8 +2073,8 @@ document.addEventListener('click', e => {
       break;
     }
     case 'shop-buy': { const it = shopItem(d.id); if (it) openModal(`Bought more ${esc(it.name)}`, shopBuyForm(it)); break; }
-    case 'sum-prev': SUMOFF++; render(); window.scrollTo(0, 0); break;
-    case 'sum-next': SUMOFF = Math.max(0, SUMOFF - 1); render(); window.scrollTo(0, 0); break;
+    case 'sum-prev': SUMOFF++; render(); break;
+    case 'sum-next': SUMOFF = Math.max(0, SUMOFF - 1); render(); break;
     case 'shop-edit-sale': {
       const x = SHOP().sales.find(z => z.id === d.id); if (!x) return;
       openModal(`Edit sale · ${esc(shopItem(x.item)?.name || '?')}`, `<form data-form="shopsaleedit" class="sform" autocomplete="off">
