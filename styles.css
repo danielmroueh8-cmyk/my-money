@@ -470,7 +470,6 @@ h4.sect { margin: 24px 0 0; font-size: 15px; font-weight: 600; }
   .hello .h1 { font-size: 20px; }
   .hello .sub { font-size: 12px; }
   .avatar { width: 40px; height: 40px; }
-  .ci-label { display: none; }
   .iconbtn { height: 42px; min-width: 42px; padding: 0 11px; }
 
   /* bottom menu bar */
@@ -664,3 +663,16 @@ h4.sect { margin: 24px 0 0; font-size: 15px; font-weight: 600; }
 
 .numhint{font-size:15px;font-weight:700;color:#3d8a1f;margin:4px 2px 0;min-height:0}
 .numhint:empty{display:none}
+
+/* the user (22 Dec): phone looks like the laptop — menu tabs at the top, no bottom bar */
+@media (max-width: 820px) {
+  .bottomnav { display: none !important; }
+  .shell { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  nav.tabs {
+    display: flex; grid-column: 1 / -1; grid-row: 2; gap: 4px;
+    overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    background: #fff; border-radius: 999px; padding: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .05);
+  }
+  nav.tabs::-webkit-scrollbar { display: none; }
+  nav.tabs a { white-space: nowrap; flex: 0 0 auto; padding: 8px 13px; font-size: 14px; }
+}

@@ -679,13 +679,16 @@ function potInfo(p, b) {
 /* =========================================================
    RENDER
    ========================================================= */
-const TABS = [['overview', 'Overview'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'Weeks']];
+const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'Weeks']];
 const UI = { hist: 'all', inout: 'spend' };
 const route = () => { const h = location.hash.slice(1); return PAGES[h] ? h : 'overview'; };
 
 function render() {
   const p = route();
   $('#app').innerHTML = header(p) + `<main>${PAGES[p]()}</main>` + bottomNav(p);
+  // phone: the top tabs scroll sideways — keep the open one in view
+  const nt = document.querySelector('nav.tabs'), on = nt && nt.querySelector('a.on');
+  if (on && nt.scrollWidth > nt.clientWidth) nt.scrollLeft = on.offsetLeft - (nt.clientWidth - on.offsetWidth) / 2;
 }
 
 const NAV_ICONS = { overview: 'home', clients: 'users', accounts: 'bank', inout: 'swap', shop: 'bag', weeks: 'calendar' };
