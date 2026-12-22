@@ -756,3 +756,13 @@ nav.tabs .ti { display: none; }
 @media (min-width: 821px) {
   .sticky { max-height: calc(100vh - 36px); overflow-y: auto; overscroll-behavior: contain; }
 }
+
+/* Daily history: one line per person (22 Dec) */
+.people { background: var(--soft, #f4f4f1); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; }
+.prow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid #e6e6e1; }
+.people .carthead + .prow { border-top: 0; }
+.prow .t { min-width: 0; display: flex; flex-direction: column; }
+.prow .t b { font-size: 15px; }
+.prow .t span, .prow .pamt span { font-size: 13px; color: var(--muted); }
+.prow .pamt { text-align: right; display: flex; flex-direction: column; flex: none; }
+.prow .pamt b { font-size: 15px; }

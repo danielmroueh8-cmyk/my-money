@@ -1705,6 +1705,13 @@ function pageShopDays() {
       ...ds.buys.map(b => `<div class="tx"><div class="ibox" style="color:#F76B15">${ic('plus')}</div>
         <div class="t"><div>Bought ${b.qty}× ${esc(shopItem(b.item)?.name || '?')}</div><div>from 🟢 money to buy stock again</div></div>
         <div class="amt neg">-${native(+b.total, b.cur)}</div></div>`)].join('');
+    // the user (22 Dec): see how much every person paid me that day
+    const ppl = {};
+    for (const x of ds.sales) { const p = (ppl[(x.who || '').trim() || 'No name'] ||= { ll: 0, paid: 0, later: 0, n: 0, what: {} }), v = toLL(+x.total, x.cur); p.ll += v; p.n += +x.qty; if (x.paidOn) p.paid += v; else p.later += v; const nm = shopItem(x.item)?.name || '?'; p.what[nm] = (p.what[nm] || 0) + +x.qty; }
+    const people = Object.entries(ppl).sort((x, y) => y[1].ll - x[1].ll).map(([who, p]) => `<div class="prow">
+        <div class="t"><b>${esc(who)}</b><span>${Object.entries(p.what).map(([nm, q]) => q + '× ' + esc(nm)).join(', ')}</span></div>
+        <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.later ? (p.paid ? `paid ${fLL(p.paid)} · <span class="neg">owes ${fLL(p.later)}</span>` : '<span class="neg">pay later</span>') : 'paid'}</span></div>
+      </div>`).join('');
     return `<section class="card" style="margin-bottom:14px">
       <div class="chead"><div class="ibox">${ic('calendar')}</div><h3>${d === TODAY ? 'Today · ' : ''}${fmtDay(d)}</h3><span class="pill">${t.n} sold</span></div>
       <div class="stats shopstats" style="margin-bottom:10px">
@@ -1712,7 +1719,7 @@ function pageShopDays() {
         <div class="side keep"><span class="muted sm">🟢 To buy stock</span><b>${fLL(t.keep)}</b></div>
         <div class="side prof"><span class="muted sm">🟡 Profit</span><b class="pos">${fLL(t.profit)}</b></div>
         <div><span class="muted sm">Pay later</span><b>${fLL(t.later)}</b></div>
-      </div>${rows}</section>`;
+      </div>${people ? `<div class="people"><div class="carthead">Who bought · ${Object.keys(ppl).length} ${Object.keys(ppl).length === 1 ? 'person' : 'people'}</div>${people}</div>` : ''}${rows}</section>`;
   }).join('');
   return `<div class="page-head"><div><h2>Shop · Daily history</h2><p>Every day: what you sold, the money to buy stock again, and your profit.</p></div>
     <div class="row gap6"><a class="btn" href="#shop">← Back to Shop</a></div></div>
