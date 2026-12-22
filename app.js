@@ -1463,18 +1463,12 @@ document.addEventListener('input', e => {
   if (out) out.innerHTML = shopProfitText(v.cur, cost, +v.price, per, Math.floor(+v.dealQty || 0), +v.dealPrice || 0, +v.keep || 0) || 'Write the prices to see your profit';
 });
 document.addEventListener('change', e => { if (e.target.closest('form[data-form=shopitem]') && e.target.type === 'radio') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
-document.addEventListener('change', e => {
-  if (e.target.name !== 'item' || !e.target.closest('form[data-form=shopsell]')) return;
-  const it = shopItem(e.target.value), w = e.target.form.who;
-  if (it?.forWho) w.value = it.forWho; else if (SHOP().items.some(x => x.forWho && x.forWho === w.value)) w.value = '';
-});
-// the sell form keeps "Total price" up to date (item × how many, with the offer) until you type your own total
+// the sell form: + / − and typing a number update the order list; a price you type yourself stays
 document.addEventListener('input', e => {
   const f = e.target.closest('form[data-form=shopsell]'); if (!f) return;
-  if (e.target.name === 'total') { e.target.dataset.auto = ''; return; }
-  shopSellAuto(f);
+  if (e.target.name.startsWith('t_')) { e.target.dataset.auto = ''; sellTotal(f); return; }
+  if (e.target.name.startsWith('q_')) sellCart(f);
 });
-document.addEventListener('change', e => { const f = e.target.closest('form[data-form=shopsell]'); if (f && e.target.name === 'item') { f.total.dataset.auto = '1'; shopSellAuto(f); } });
 function numHint(el) {
   if (!el || el.type !== 'number') return;
   let h = el.nextElementSibling;
@@ -1484,10 +1478,6 @@ function numHint(el) {
 }
 document.addEventListener('input', e => numHint(e.target));
 document.addEventListener('focusin', e => numHint(e.target));
-function shopSellAuto(f) {
-  const it = shopItem(f.querySelector('[name=item]:checked')?.value), q = Math.floor(+f.qty.value || 0);
-  if (it && f.total.dataset.auto && q > 0) { f.total.value = saleTotal(it, q); numHint(f.total); }
-}
 function shopBuyForm(it) {
   const box = isBox(it);
   return `<form data-form="shopbuy" class="sform" autocomplete="off">
@@ -1506,15 +1496,16 @@ function shopSellForm() {
   const items = SHOP().items;
   if (!items.length) return emptyBox('bag', 'Add your first item to start selling.', `<button class="btn sm mt8" data-act="shop-new">${ic('plus', 14)} New item</button>`);
   const names = [...new Set(SHOP().sales.map(s => s.who))].slice(-12);
+  // the user (22 Dec): one person often takes many things: tap + on each, write the name once, press Sold once
   return `<form data-form="shopsell" class="sform" autocomplete="off">
-    <label class="lbl">What did you sell?</label>
-    <div class="achips">${items.map((it, i) => { const st = shopStock(it.id); return `<label class="achip"><input type="radio" name="item" value="${it.id}" ${i ? '' : 'checked'}><span>${esc(it.name)}${it.forWho ? ' (' + esc(it.forWho) + ')' : ''} · ${native(+it.price, it.cur)}${+it.dealQty > 1 ? ' · ' + it.dealQty + ' for ' + native(+it.dealPrice, it.cur) : ''} <small class="${st > 0 ? 'muted' : 'neg'}">(${st} left)</small></span></label>`; }).join('')}</div>
-    <div class="two">
-      <div><label class="lbl">How many?</label><input name="qty" type="number" min="1" step="1" value="1" required></div>
-      <div><label class="lbl">Total price</label><input name="total" type="number" min="0" step="any" value="${saleTotal(items[0], 1)}" data-auto="1"></div>
-    </div>
+    <label class="lbl">What did they take? <span class="muted sm">tap + for each piece</span></label>
+    <div class="sellist">${items.map(it => { const st = shopStock(it.id); return `<div class="sellit" data-id="${it.id}">
+      <div class="t"><b>${esc(it.name)}</b><span>${native(+it.price, it.cur)}${+it.dealQty > 1 ? ' · ' + it.dealQty + ' for ' + native(+it.dealPrice, it.cur) : ''} · <span class="${st > 0 ? '' : 'neg'}">${st} left</span></span></div>
+      <div class="step"><button type="button" class="stepbtn" data-act="cart" data-id="${it.id}" data-d="-1" aria-label="Less">−</button><input name="q_${it.id}" type="number" min="0" step="1" value="0" inputmode="numeric" aria-label="How many ${esc(it.name)}"><button type="button" class="stepbtn plus" data-act="cart" data-id="${it.id}" data-d="1" aria-label="More">+</button></div>
+    </div>`; }).join('')}</div>
+    <div class="cart" id="sellCart"><div class="muted sm">Nothing yet. Tap <b>+</b> on what they took.</div></div>
     <label class="lbl">Who bought it?</label>
-    <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho" value="${esc(items[0].forWho || '')}" required>
+    <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho" required>
     <datalist id="shopWho">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${names.length ? `<div class="quick">${names.map(n => `<button type="button" class="chipbtn" data-act="shop-who" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
     <label class="lbl">Paid?</label>
@@ -1525,6 +1516,26 @@ function shopSellForm() {
     <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
     <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
   </form>`;
+}
+// the order list under the items: "2× Rimas 100,000" (each price can be changed), and the total
+function sellCart(f) {
+  const box = f.querySelector('#sellCart'); if (!box) return;
+  const old = {};
+  box.querySelectorAll('input[name^=t_]').forEach(i => { if (!i.dataset.auto) old[i.name] = i.value; });
+  const lines = SHOP().items.map(it => ({ it, q: Math.max(0, Math.floor(+f['q_' + it.id]?.value || 0)) })).filter(l => l.q > 0);
+  f.querySelectorAll('.sellit').forEach(r => r.classList.toggle('on', +f['q_' + r.dataset.id].value > 0));
+  if (!lines.length) { box.innerHTML = '<div class="muted sm">Nothing yet. Tap <b>+</b> on what they took.</div>'; return; }
+  box.innerHTML = '<div class="carthead">Their order</div>' + lines.map(({ it, q }) => {
+    const k = 't_' + it.id, man = k in old;
+    return `<div class="cline"><span><b>${q}×</b> ${esc(it.name)}</span><input name="${k}" type="number" min="0" step="any" value="${man ? old[k] : saleTotal(it, q)}" ${man ? '' : 'data-auto="1"'} aria-label="Price for ${esc(it.name)}"></div>`;
+  }).join('') + `<div class="cline tot"><span>Total · ${sum(lines, l => l.q)} pieces</span><b id="sellTot"></b></div>`;
+  sellTotal(f);
+  const w = f.who, fw = lines.map(l => l.it.forWho).find(Boolean);
+  if (fw && !w.value) w.value = fw;
+}
+function sellTotal(f) {
+  const t = f.querySelector('#sellTot'); if (!t) return;
+  t.textContent = fLL(sum([...f.querySelectorAll('input[name^=t_]')], i => toLL(+i.value || 0, shopItem(i.name.slice(2))?.cur || 'LL')));
 }
 function pageShop() {
   const sh = SHOP(), owes = shopOwes();
@@ -1601,19 +1612,13 @@ function pageShop() {
 /* ---------- Weeks ---------- */
 function pageWeeks() {
   const t = totals(), first = firstWeek();
-  const list = [], P = savePeriod(), len = 7 * P.n;   // 2 weeks together, from Fri 4 Dec
-  for (let ps = P.ps; ps >= first || addDays(ps, len - 1) >= first; ps = addDays(ps, -len)) { if (addDays(ps, len - 1) < first) break; list.push(weekSum(ps, len)); }
   return `<div class="page-head"><div><h2>Weeks</h2><p>Every 2 weeks together, Friday → Thursday (first: 4 – 17 Dec). When they end, choose what to do with the money left.</p></div>${currencySeg()}</div>
   <div class="kpis">
     <section class="card kpi"><div class="lbl">Total balance</div><div class="v">${money(t.total)}</div><div class="muted sm">≈ ${other(t.total)}</div></section>
     <section class="card kpi"><div class="lbl">Saved in Neo</div><div class="v">${fUSD(t.neoUSD)}</div><div class="muted sm">${S.pots.map(p => esc(p.name)).join(' · ')}</div></section>
     <section class="card kpi"><div class="lbl">Whish + Cash</div><div class="v">${money(t.total - t.neoUSD * rate())}</div><div class="muted sm">money for spending</div></section>
   </div>
-  ${summaryBlock()}
-  <h3 class="sumtitle">All weeks</h3>
-  <section class="card">
-    ${list.length ? list.map(weekRow).join('') : emptyBox('calendar', `Your first week starts on <b>${fmtDay(first)}</b>.`)}
-  </section>`;
+  ${summaryBlock()}`;
 }
 
 function weekRow(w) {
@@ -2091,6 +2096,10 @@ document.addEventListener('click', e => {
       </form>`);
       break;
     }
+    case 'cart': {
+      const f = a.closest('form'), i = f && f['q_' + d.id]; if (!i) return;
+      i.value = Math.max(0, Math.floor(+i.value || 0) + +d.d); sellCart(f); break;
+    }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
     case 'shop-paid': {
       const o = shopOwes().find(x => x.who === d.who); if (!o) return;
@@ -2334,14 +2343,17 @@ document.addEventListener('submit', e => {
       save(); closeModal(); toast('Sale saved'); render(); break;
     }
     case 'shopsell': {
-      const it = shopItem(v.item); if (!it) return toast('Choose what you sold');
-      const q = Math.floor(num('qty') || 0);
-      if (!(q > 0)) return toast('Write how many');
-      const who = (v.who || '').trim(); if (!who) return toast('Write who bought it');
-      const total = v.total !== '' && num('total') > 0 ? num('total') : saleTotal(it, q);
-      const later = v.acct === 'later';
-      SHOP().sales.push({ id: uid(), date: v.date || TODAY, item: it.id, qty: q, total: r2(total), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : v.date || TODAY, acct: later ? null : v.acct, ts: Date.now() });
-      save(); toast(`Sold ${q}× ${it.name} to ${who}${later ? ' · pays later' : ''}${shopStock(it.id) < 0 ? ' · stock below 0!' : ''}`); render(); break;
+      const f = $('form[data-form=shopsell]');
+      const lines = SHOP().items.map(it => ({ it, q: Math.max(0, Math.floor(+v['q_' + it.id] || 0)), t: v['t_' + it.id] })).filter(l => l.q > 0);
+      if (!lines.length) return toast('Tap + on what they took');
+      const who = (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
+      const later = v.acct === 'later', date = v.date || TODAY, oid = uid(), ts = Date.now();
+      lines.forEach(({ it, q, t }, n) => {
+        const total = t !== undefined && t !== '' && +t > 0 ? +t : saleTotal(it, q);
+        SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(total), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : date, acct: later ? null : v.acct, ts: ts + n });
+      });
+      const neg = lines.filter(l => shopStock(l.it.id) < 0).map(l => l.it.name);
+      save(); toast(`Sold to ${who}: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')}${later ? ' · pays later' : ''}${neg.length ? ' · below 0: ' + neg.join(', ') : ''}`); render(); break;
     }
     case 'owe': {
       if (!(num('amount') > 0)) return toast('Write an amount');

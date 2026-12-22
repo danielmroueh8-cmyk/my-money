@@ -734,3 +734,25 @@ nav.tabs .ti { display: none; }
 
 .sumtitle { font-size: 20px; margin: 22px 4px 10px; }
 .sumgrid { margin-bottom: 4px; }
+
+/* Sell: many items for one person (22 Dec) */
+.sellist { display: grid; gap: 6px; }
+.sellit { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1.5px solid var(--line, #e6e6e1); border-radius: 14px; background: #fff; }
+.sellit.on { border-color: #7CC743; background: #f3fbec; }
+.sellit .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sellit .t b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sellit .t > span { font-size: 13px; color: var(--muted); }
+.step { display: flex; align-items: center; gap: 4px; flex: none; }
+.sform .step input { width: 48px !important; flex: none; min-width: 0; text-align: center; padding: 6px 2px; font-weight: 700; }
+.step + .numhint, .step .numhint { display: none; }
+.stepbtn { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--line, #e6e6e1); background: #fff; font-size: 20px; line-height: 1; cursor: pointer; font-weight: 700; }
+.stepbtn.plus { background: var(--lime, #c8f169); border-color: transparent; }
+.cart { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--soft, #f4f4f1); }
+.carthead { font-weight: 700; margin-bottom: 6px; }
+.cline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.sform .cline input { width: 130px !important; flex: none; text-align: right; padding: 6px 8px; }
+.cline.tot { border-top: 1px dashed #cfcfc8; margin-top: 6px; padding-top: 8px; font-weight: 700; }
+/* laptop: the Sell card scrolls by itself, so you can reach the bottom without scrolling the whole page */
+@media (min-width: 821px) {
+  .sticky { max-height: calc(100vh - 36px); overflow-y: auto; overscroll-behavior: contain; }
+}
