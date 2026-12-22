@@ -1537,6 +1537,25 @@ function sellTotal(f) {
   const t = f.querySelector('#sellTot'); if (!t) return;
   t.textContent = fLL(sum([...f.querySelectorAll('input[name^=t_]')], i => toLL(+i.value || 0, shopItem(i.name.slice(2))?.cur || 'LL')));
 }
+// the user (22 Dec): "like Rida, how much from the shop"
+function shopBuyers() {
+  const SPd = savePeriod(), ppl = {};
+  for (const x of SHOP().sales) {
+    const who = (x.who || '').trim() || 'No name', v = toLL(+x.total, x.cur);
+    const p = (ppl[who.toLowerCase()] ||= { who, ll: 0, n: 0, owes: 0, p2: 0, last: '' });
+    p.ll += v; p.n += +x.qty; if (!x.paidOn) p.owes += v;
+    if (x.date >= SPd.ps && x.date <= SPd.pe) p.p2 += v;
+    if (x.date > p.last) p.last = x.date;
+  }
+  return Object.values(ppl).sort((x, y) => y.ll - x.ll);
+}
+function buyerRows(list) {
+  const SPd = savePeriod();
+  return `<div class="people">${list.map(p => `<div class="prow">
+      <div class="t"><b>${esc(p.who)}</b><span>${p.n} ${p.n === 1 ? "piece" : "pieces"} · last ${fmtDM(p.last)} · ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}: ${fLL(p.p2)}</span></div>
+      <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.owes ? `<span class="neg">owes ${fLL(p.owes)}</span>` : 'all paid'}</span></div>
+    </div>`).join('')}</div>`;
+}
 function pageShop() {
   const sh = SHOP(), owes = shopOwes();
   const soldLL = sum(sh.sales, s => toLL(+s.total, s.cur));
@@ -1599,6 +1618,8 @@ function pageShop() {
     <div style="display:grid;gap:18px">
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
         ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>
+      <section class="card"><div class="chead"><div class="ibox" style="color:#7CC743">${ic('users')}</div><h3>Every person · all time</h3></div>
+        ${(() => { const b = shopBuyers(); return b.length ? buyerRows(b) : emptyBox('bag', 'Nobody bought yet'); })()}</section>
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
         ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>
       <section class="card"><div class="chead"><div class="ibox" style="color:#F76B15">🏆</div><h3>Best sellers ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</h3></div>
