@@ -710,7 +710,7 @@ function header(p) {
         <div class="sub ${isFri ? 'pay' : ''}">${isFri ? 'Today clients pay (Friday)' : 'Next payday: ' + fmtDay(addDays(TODAY, (5 - toDate(TODAY).getDay() + 7) % 7))}</div>
       </div>
     </div>
-    <nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') ? 'on' : ''}">${l}</a>`).join('')}</nav>
+    <nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') || (k === 'overview' && p === 'summary') ? 'on' : ''}"><span class="ti">${ic(NAV_ICONS[k], 19)}</span><span class="tl">${l}</span></a>`).join('')}</nav>
     <div class="tright">
       <button class="iconbtn" data-act="checkin" title="Friday check-in">${ic('check')}<span class="ci-label"> Check-in</span> ${todo ? `<span class="dot"></span>` : ''}</button>
       <a class="iconbtn ${p === 'settings' ? 'on' : ''}" href="#settings" title="Settings">${CLOUD.user ? `<span class="cloudok" title="Online sync is on">${ic('cloud', 16)}</span>` : ''}${ic('sliders')}</a>
@@ -934,6 +934,7 @@ function pageOverview() {
           <button class="btn lime" data-act="add-income">${ic('plus', 16)} Income</button>
           <button class="btn" data-act="transfer">${ic('swap', 16)} Move money</button>
           <button class="btn" data-act="add-owe">${ic('hand', 16)} Paid for someone</button>
+          <a class="btn" href="#summary">${ic('calendar', 16)} 2-week summary</a>
         </div>
         <a class="round-arrow" href="#weeks" title="See all weeks">${ic('arrow', 26)}</a>
       </div>
@@ -1544,11 +1545,11 @@ function pageShop() {
     const st = shopStock(it.id), sold = sum(sh.sales.filter(s => s.item === it.id), s => +s.qty);
     const low = st <= lowOf(it), need = toLL(boxCostOf(it), it.cur);
     const lowTxt = low ? `<br><b class="neg">⚠ ${st > 0 ? 'Only ' + st + ' left' : 'None left'} — buy a new ${isBox(it) ? 'box' : 'one'}</b> · ${keepLL >= need ? `<b class="pos">🟢 enough ✓</b>` : `🟢 ${fLL(Math.max(0, keepLL))} of ${fLL(need)}`}` : '';
-    return `<div class="ci ${low ? 'late' : ''}">
+    return `<div class="ci shopit ${low ? 'late' : ''}">
       <div class="ibox" style="color:#F76B15">${ic('bag')}</div>
       <div class="t"><b>${esc(it.name)}${it.forWho ? ` <span class="forwho">for ${esc(it.forWho)}</span>` : ''}</b><span>${st > 0 ? st + ' left' : 'None left'} · sold ${sold}${lowTxt}<br>${isBox(it) ? `box of ${it.perBox}: ${native(+it.boxPrice, it.cur)} → ${native(r2(+it.cost), it.cur)} each` : `buy ${native(+it.cost, it.cur)}`} · sell ${native(+it.price, it.cur)}<br>Each sold: keep <b>${native(keepOf(it), it.cur)}</b> · <b class="pos">+${native(r2(+it.price - keepOf(it)), it.cur)} profit</b>${+it.dealQty > 1 ? `<br>Offer ${it.dealQty} for ${native(+it.dealPrice, it.cur)}: keep ${native(keepOf(it) * it.dealQty, it.cur)} · +${native(r2(+it.dealPrice - keepOf(it) * it.dealQty), it.cur)} profit` : ''}</span></div>
-      <button class="btn sm" data-act="shop-buy" data-id="${it.id}">${ic('plus', 14)} Bought more</button>
-      <button class="iconbtn sm" data-act="shop-edit" data-id="${it.id}" title="Edit">${ic('edit', 15)}</button>
+      <div class="itbtns"><button class="btn sm" data-act="shop-buy" data-id="${it.id}">${ic('plus', 14)} Bought more</button>
+      <button class="iconbtn sm" data-act="shop-edit" data-id="${it.id}" title="Edit">${ic('edit', 15)}</button></div>
     </div>`;
   }).join('');
   const owesRows = owes.map(o => `<div class="ci ${o.days > 3 ? 'late' : ''}">
@@ -1724,7 +1725,69 @@ function pageShopDays() {
   </div>`;
 }
 
-const PAGES = { shopdays: pageShopDays, overview: pageOverview, clients: pageClients, accounts: pageAccounts, inout: pageInOut, shop: pageShop, weeks: pageWeeks, settings: pageSettings };
+let SUMOFF = 0;   // 0 = these 2 weeks, 1 = the 2 weeks before, ...
+function pageSummary() {
+  const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, cur = savePeriod();
+  const per = off => { const ps = addDays(cur.ps, -len * off); return { ps, pe: addDays(ps, len - 1) }; };
+  const P = per(SUMOFF), Q = per(SUMOFF + 1);
+  const calc = ({ ps, pe }) => {
+    const ev = events().filter(e => e.date >= ps && e.date <= pe && e.date <= TODAY);
+    const ll = e => toLL(+e.amount, e.cur);
+    const inc = [
+      ['Daily income', sum(ev.filter(e => e.type === 'daily'), ll), '#1F4A17'],
+      ['Clients', sum(ev.filter(e => e.type === 'client'), ll), '#5B8DEF'],
+      ['Shop profit', sum(ev.filter(e => e.type === 'shopprofit'), ll), '#F5A524'],
+      ['Loans', sum(ev.filter(e => e.type === 'loan'), ll), '#F76B15'],
+      ['Other income', sum(ev.filter(e => e.type === 'income'), ll), '#A970FF'],
+      ['Paid back to you', sum(ev.filter(e => e.type === 'oweback'), ll), '#2BB5A0'],
+    ].filter(r => r[1] > 0);
+    const cats = CATS.map(c => [c.label, sum(ev.filter(e => e.type === 'spend' && (e.cat || 'other') === c.id), ll), c.color]).filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
+    const other = [['Paid for someone', sum(ev.filter(e => e.type === 'owe'), ll), '#F5A524'], ['New shop items', sum(ev.filter(e => e.type === 'shopbuy'), ll), '#F76B15']].filter(r => r[1] > 0);
+    const neo = sum(ev.filter(e => e.type === 'transfer' && String(e.to || '').startsWith('neo.')), e => e.cur === 'USD' ? +e.amount : +e.amount / rate());
+    const whish = (S.exchanges || []).filter(x => x.plan === 'whish' && !x.before && x.date >= ps && x.date <= pe && x.date <= TODAY);
+    const sales = SHOP().sales.filter(x => x.date >= ps && x.date <= pe);
+    const shop = { n: sum(sales, x => +x.qty), ll: sum(sales, x => toLL(+x.total, x.cur)), profit: sum(sales, x => toLL(saleProfit(x), x.cur)) };
+    const tin = sum(inc, r => r[1]), tout = sum(cats, r => r[1]) + sum(other, r => r[1]);
+    return { inc, cats, other, neo, whish, shop, tin, tout, spent: sum(cats, r => r[1]) };
+  };
+  const a = calc(P), b = calc(Q), net = a.tin - a.tout, bnet = b.tin - b.tout;
+  const bar = (rows, total) => rows.map(([l, v, c]) => `<div class="sumrow"><div class="sumtop"><span><i class="pdot" style="background:${c}"></i>${l}</span><b>${money(v)}</b></div>
+      <div class="sumbar"><i style="width:${total ? Math.max(3, Math.round(v / total * 100)) : 0}%;background:${c}"></i></div></div>`).join('');
+  const diff = (x, y, goodUp = true) => { const d = x - y; if (!y && !x) return ''; const up = d >= 0; return `<small class="${up === goodUp ? 'pos' : 'neg'}">${up ? '▲' : '▼'} ${money(Math.abs(d))} vs before</small>`; };
+  const now = SUMOFF === 0;
+  return `<div class="page-head"><div><h2>2-week summary</h2><p>Everything that came in, went out and was saved.</p></div>
+    <div class="row gap6">${currencySeg()}</div></div>
+  <div class="sumnav card">
+    <button class="iconbtn" data-act="sum-prev" title="2 weeks before">‹</button>
+    <div><b>${fmtDM(P.ps)} – ${fmtDM(P.pe)}</b><span class="muted sm">${now ? 'Now · ' + Math.max(0, daysBetween(TODAY, P.pe)) + ' days left' : SUMOFF === 1 ? 'Last 2 weeks' : SUMOFF * 2 + ' weeks ago'}</span></div>
+    <button class="iconbtn" data-act="sum-next" title="2 weeks after" ${now ? 'disabled' : ''}>›</button>
+  </div>
+  <section class="card sumhead">
+    <div class="stats">
+      <div class="side keep"><span class="muted sm">Came in</span><b class="${a.tin ? 'pos' : ''}">${a.tin ? '+' : ''}${money(a.tin)}</b>${diff(a.tin, b.tin)}</div>
+      <div class="side prof"><span class="muted sm">Went out</span><b class="${a.tout ? 'neg' : ''}">${a.tout ? '-' : ''}${money(a.tout)}</b>${diff(a.tout, b.tout, false)}</div>
+      <div><span class="muted sm">Left over</span><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '-'}${money(Math.abs(net))}</b>${diff(net, bnet)}</div>
+      <div><span class="muted sm">Saved in Neo</span><b>${fUSD(a.neo)}</b>${a.whish.length ? `<small class="muted">+ Whish saving ×${a.whish.length}</small>` : ''}</div>
+    </div>
+    <p class="muted sm" style="margin:10px 2px 0">${net >= bnet ? '👍 Better than the 2 weeks before.' : '⚠️ Less left over than the 2 weeks before.'}</p>
+  </section>
+  <div class="grid2 sumgrid">
+    <section class="card"><div class="chead"><div class="ibox" style="color:#3d8a1f">${ic('plus')}</div><h3>Came in</h3><span class="pill">${money(a.tin)}</span></div>
+      ${a.inc.length ? bar(a.inc, a.tin) : emptyBox('plus', 'Nothing came in yet')}</section>
+    <section class="card"><div class="chead"><div class="ibox" style="color:var(--red)">${ic('minus')}</div><h3>Spent on</h3><span class="pill">${money(a.spent)}</span></div>
+      ${a.cats.length ? bar(a.cats, a.spent) : emptyBox('minus', 'No spending')}
+      ${a.other.length ? `<div class="sumother">${a.other.map(([l, v]) => `<div class="sumtop"><span>${l}</span><b>${money(v)}</b></div>`).join('')}</div>` : ''}</section>
+    <section class="card"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>Shop</h3><a class="btn sm" href="#shopdays">Daily</a></div>
+      <div class="stats shopstats">
+        <div><span class="muted sm">Sold</span><b>${a.shop.n} pieces</b></div>
+        <div><span class="muted sm">Sold for</span><b>${fLL(a.shop.ll)}</b></div>
+        <div class="side prof"><span class="muted sm">🟡 Profit</span><b class="pos">${fLL(a.shop.profit)}</b></div>
+        <div><span class="muted sm">2 weeks before</span><b>${fLL(b.shop.profit)}</b></div>
+      </div></section>
+  </div>`;
+}
+
+const PAGES = { summary: pageSummary, shopdays: pageShopDays, overview: pageOverview, clients: pageClients, accounts: pageAccounts, inout: pageInOut, shop: pageShop, weeks: pageWeeks, settings: pageSettings };
 
 /* =========================================================
    MODALS & TOAST
@@ -2010,6 +2073,8 @@ document.addEventListener('click', e => {
       break;
     }
     case 'shop-buy': { const it = shopItem(d.id); if (it) openModal(`Bought more ${esc(it.name)}`, shopBuyForm(it)); break; }
+    case 'sum-prev': SUMOFF++; render(); window.scrollTo(0, 0); break;
+    case 'sum-next': SUMOFF = Math.max(0, SUMOFF - 1); render(); window.scrollTo(0, 0); break;
     case 'shop-edit-sale': {
       const x = SHOP().sales.find(z => z.id === d.id); if (!x) return;
       openModal(`Edit sale · ${esc(shopItem(x.item)?.name || '?')}`, `<form data-form="shopsaleedit" class="sform" autocomplete="off">
