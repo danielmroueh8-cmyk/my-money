@@ -781,3 +781,6 @@ nav.tabs .ti { display: none; }
   .sform .step input { font-size: 16px; }
 }
 button, a, .stepbtn, .achip, .chipbtn { touch-action: manipulation; }
+
+/* shop profit goal (23 Dec) */
+.goalcard { margin-bottom: 18px; }
