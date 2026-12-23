@@ -1685,8 +1685,6 @@ function pageShop() {
     <div style="display:grid;gap:18px">
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
         ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>
-      <section class="card"><div class="chead"><div class="ibox" style="color:#7CC743">${ic('users')}</div><h3>Every person · all time</h3></div>
-        ${(() => { const b = shopBuyers(); return b.length ? buyerRows(b) : emptyBox('bag', 'Nobody bought yet'); })()}</section>
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
         ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>
       <section class="card"><div class="chead"><div class="ibox" style="color:#F76B15">🏆</div><h3>Best sellers ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</h3></div>
