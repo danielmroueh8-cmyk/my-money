@@ -388,6 +388,12 @@ function migrate(s) {
       for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
       s.m27 = true;
     }
+    if (!s.m33) {
+      // the user (23 Dec): get back the money put into the shop stock: the 🟡 profit goes to Neo · Stock money,
+      // $75 every 2 weeks, 2 times = $150. After that the profit goes to Cash again.
+      if (!s.pots.find(p => p.id === 'stock')) s.pots.push({ id: 'stock', name: 'Stock money', kind: 'weekly', weekly: 37.5, target: 150, color: '#F5A524', icon: 'bag' });
+      s.m33 = true;
+    }
     if (!s.m32) {
       // the user (21 Dec): no daily income today (Mon 21 Dec) — they already took it
       s.settings.dailyDays = { ...(s.settings.dailyDays || {}), '2026-12-21': 0 };
@@ -574,9 +580,21 @@ function events() {
     const nm = (S.shop.items.find(i => i.id === b.item) || {}).name || '?';
     add({ date: b.date, type: 'shopbuy', title: `Shop: bought ${b.qty}× ${nm}`, sub: `${fmtDay(b.date)} · ${acctOf(b.acct)?.short || ''}`, amount: +b.total, cur: b.cur, sign: -1, id: b.id, ts: b.ts || 0, acct: b.acct }, walletEff(b.acct, b.cur, -b.total));
   }
+  const sp = S.pots.find(x => x.id === 'stock');
+  let toStock = 0;   // profit already sent to Neo · Stock money
   for (const p of shopProfitPeriods()) {
     if (p.pay > TODAY || !p.ll) continue;
-    add({ date: p.pay, type: 'shopprofit', title: 'Shop profit', sub: `${fmtDay(p.pay)} · profit of ${fmtDM(p.ps)} – ${fmtDM(p.pe)} · Cash`, amount: Math.round(p.ll), cur: 'LL', sign: 1, src: 'Shop profit', color: '#F5A524', ts: 0, acct: 'cash' }, eff('cash', 'LL', Math.round(p.ll)));
+    let ll = Math.round(p.ll);
+    if (sp && ll > 0 && +sp.target > 0) {
+      const manual = sum(S.transfers.filter(t => t.to === 'neo.stock' && t.date <= p.pay), t => (t.cur === 'USD' ? +t.amount : +t.amount / rate()));
+      const room = Math.max(0, Math.min(+sp.weekly * savePeriod().n, +sp.target - toStock - manual));
+      const usd = Math.floor(Math.min(room, ll / rate()) * 100) / 100;
+      if (usd > 0) {
+        toStock += usd; ll -= Math.round(usd * rate());
+        add({ date: p.pay, type: 'shopprofit', title: 'Shop profit → Neo · Stock money', sub: `${fmtDay(p.pay)} · profit of ${fmtDM(p.ps)} – ${fmtDM(p.pe)} · getting back the stock money`, amount: usd, cur: 'USD', sign: 1, src: 'Shop profit', color: '#F5A524', ts: 0, acct: 'neo.stock' }, eff('neo.stock', 'USD', usd));
+      }
+    }
+    if (ll > 0) add({ date: p.pay, type: 'shopprofit', title: 'Shop profit', sub: `${fmtDay(p.pay)} · profit of ${fmtDM(p.ps)} – ${fmtDM(p.pe)} · Cash`, amount: ll, cur: 'LL', sign: 1, src: 'Shop profit', color: '#F5A524', ts: 0, acct: 'cash' }, eff('cash', 'LL', ll));
   }
   for (const t of S.transfers) {
     if (t.date > TODAY) continue;
@@ -1071,6 +1089,12 @@ function potCard(p, b) {
     body += `<div class="stats mt8"><div><div class="lbl">Save ${SP.every}</div><b>${cents(info.per)}</b><div class="muted sm">${fUSD(Math.round(perMonth(info.weekly) * 100) / 100)} a month</div></div>
       <div><div class="lbl">Saved in total</div><b>${fUSD(info.have)}${info.target ? ` <span class="muted sm">/ ${fUSD(info.target)}</span>` : ''}</b>${loanHere(p) ? `<div class="muted sm">+ Bilal's loan ${fUSD(loanHere(p))} a month</div>` : ''}</div></div>`;
   }
+  if (p.id === 'stock') {
+    const per = info.per || 75, parts = Math.max(1, Math.round((+p.target || 0) / per)), done = Math.min(parts, Math.floor((info.have + 0.004) / per));
+    body = (info.target && info.have >= info.target - 0.004)
+      ? `<div class="donebar">${ic('check', 15)} Done! You got back ${fUSD(info.have)} of the stock money. Your shop profit goes to Cash again.</div>`
+      : `<div class="hint" style="margin-bottom:10px">🟡 Your <b>shop profit</b> comes here first: <b>${fUSD(per)}</b> every 2 weeks, ${parts} times = <b>${fUSD(+p.target)}</b>. <b>${done} of ${parts}</b> parts done. If the profit is less, put the rest from Cash with the button.</div>` + body;
+  }
   return `<section class="card pot">
     <div class="chead"><div class="ibox" style="color:${p.color}">${ic(p.icon || 'piggy')}</div><h3>${esc(p.name)}</h3><span class="pill">${ic('bank', 13)} Neo</span>
       <button class="iconbtn sm" data-act="edit-pot" data-id="${p.id}" title="Edit">${ic('edit', 15)}</button></div>
@@ -1082,6 +1106,8 @@ function potCard(p, b) {
 // one button: "I put this week's saving in Neo" — taken from Cash (L.L changed to $ at the rate)
 function saveButton(p, info, saveStart, leftWeek) {
   if (!info.weekly) return '';
+  if (info.target && info.have >= info.target - 0.004) return '';
+  if (info.target) leftWeek = Math.min(leftWeek, info.target - info.have);
   if (WS < saveStart) return `<button class="potbtn wait" disabled>${ic('calendar', 17)} You can save from ${fmtDay(saveStart)}</button>`;
   if (leftWeek <= 0.004) {
     // already saved this week: the button waits for next week
@@ -1611,7 +1637,7 @@ function pageShop() {
       <div><span class="muted sm">Family owes you</span><b>${fLL(owesLL)}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. On ${fmtDay(addDays(SPd.pe, 1))} the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.${lastP ? ` Last time: ${fLL(lastP.ll)} added on ${fmtDay(lastP.pay)}.` : ''} Stock now (what you paid): ${fLL(stockLL)}.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. On ${fmtDay(addDays(SPd.pe, 1))} the 🟡 profit of these 2 weeks ${(() => { const p = S.pots.find(x => x.id === 'stock'), h = p ? balances()['neo.stock:USD'] || 0 : 0; return p && h < +p.target - 0.004 ? `goes to <b>Neo · Stock money</b> (up to ${fUSD(+p.weekly * 2)}; ${fUSD(h)} of ${fUSD(+p.target)} so far), the rest to your <b>Cash</b>` : 'is added to your <b>Cash</b>'; })()}.${lastP ? ` Last profit: ${fLL(lastP.ll)} on ${fmtDay(lastP.pay)}.` : ''} Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
@@ -2676,7 +2702,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
