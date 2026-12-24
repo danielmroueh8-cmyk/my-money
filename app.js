@@ -1737,7 +1737,7 @@ function pageShop() {
     <div class="stats shopstats">
       <div class="side keep"><span class="muted sm">🟢 Money to buy stock again</span><b>${fLL(keepLL)}</b></div>
       <div class="side prof"><span class="muted sm">🟡 Profit ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</span><b class="${profitP >= 0 ? 'pos' : 'neg'}">${fLL(profitP)}</b></div>
-      <div><span class="muted sm">Family owes you</span><b>${fLL(owesLL)}</b></div>
+      <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
     <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${(() => { const G = stockGoal(); return G && !G.doneOn ? 'Your 🟡 profit stays in the shop until it reaches the <b>' + fUSD(G.target) + '</b> goal below — you move it yourself.' : 'On ' + fmtDay(addDays(SPd.pe, 1)) + ' the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.'; })()}${lastP ? ` Last profit: ${fLL(lastP.ll)} on ${fmtDay(lastP.pay)}.` : ''} Stock now (what you paid): ${fLL(stockLL)}.</p>
