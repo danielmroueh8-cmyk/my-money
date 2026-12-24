@@ -388,6 +388,11 @@ function migrate(s) {
       for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
       s.m27 = true;
     }
+    if (!s.m36) {
+      // the user (24 Dec): all sale money goes in a drawer; every evening split it into 🟢 and 🟡. Start on 25 Dec.
+      s.settings.splitFrom = '2026-12-25'; s.settings.splitDone = s.settings.splitDone || {};
+      s.m36 = true;
+    }
     if (!s.m35) {
       // the user (23 Dec): unpaid "pay later" sales were paid by the user from Cash (the balance they count includes that)
       for (const x of s.shop?.sales || []) if (!x.paidOn) x.cover = 'cash';
@@ -1533,6 +1538,7 @@ document.addEventListener('input', e => {
   const f = e.target.closest('form[data-form=shopsell]'); if (!f) return;
   if (e.target.name.startsWith('t_')) { e.target.dataset.auto = ''; sellTotal(f); return; }
   if (e.target.name.startsWith('q_')) sellCart(f);
+  if (e.target.name === 'tip') sellTotal(f);
 });
 function numHint(el) {
   if (!el || el.type !== 'number') return;
@@ -1557,6 +1563,33 @@ function shopBuyForm(it) {
     <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn dark">${ic('plus', 16)} Add to stock</button></div>
   </form>`;
 }
+// the drawer of one day: every sale of that day (paid now, or pay later that the user paid from Cash), tips included
+function drawerDay(d, all) {
+  const ss = SHOP().sales.filter(x => x.date === d && (x.paidOn || x.cover));
+  const ll = sum(ss, x => toLL(+x.total, x.cur)), keep = sum(ss, x => toLL(saleKeep(x) * +x.qty, x.cur));
+  return { d, n: sum(ss, x => +x.qty), ll, keep, profit: ll - keep, tip: sum(ss, x => toLL(+x.tip || 0, x.cur)) };
+}
+const splitOn = () => !!S.settings.splitFrom;
+const splitRec = d => (S.settings.splitDone || {})[d];
+const splitDone = d => { const r = splitRec(d); return r === true || (!!r && drawerDay(d, true).ll <= r.ll + 0.5); };
+// what is still in the drawer for that day (after an earlier split)
+function drawerLeft(d) { const t = drawerDay(d, true), r = splitRec(d); if (!r || r === true) return r === true ? { ...t, n: 0, ll: 0, keep: 0, profit: 0, tip: 0 } : t; return { ...t, n: Math.max(0, t.n - r.n), ll: t.ll - r.ll, keep: t.keep - r.keep, profit: t.profit - r.profit, tip: t.tip - (r.tip || 0), part: true }; }
+function drawerCard() {
+  const from = S.settings.splitFrom; if (!from) return '';
+  const days = [];
+  for (let d = from; d <= TODAY; d = addDays(d, 1)) { if (splitDone(d) && d !== TODAY) continue; const t = drawerLeft(d); if (t.ll > 0 || d === TODAY) days.push(t); }
+  const late = days.filter(t => t.d < TODAY);
+  if (TODAY < from) return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3></div><p class="muted sm" style="margin:0">Starts on ${fmtDay(from)}. Put all the money you sell for in the drawer; every evening this tells you how much is 🟢 and how much is 🟡.</p></section>`;
+  const row = t => `<div class="dday">
+      <div class="dtop"><b>${t.d === TODAY ? 'Today · ' : ''}${fmtDay(t.d)}</b><span class="muted sm">${t.part ? 'since you split · ' : ''}${t.n} sold · in the drawer <b style="color:var(--ink)">${fLL(t.ll)}</b></span></div>
+      <div class="dsplit"><div class="side keep"><span class="muted sm">🟢 Put aside to buy stock</span><b>${fLL(t.keep)}</b></div><div class="side prof"><span class="muted sm">🟡 Put to profit</span><b class="pos">${fLL(t.profit)}</b>${t.tip ? `<span class="muted sm">with tip ${fLL(t.tip)}</span>` : ''}</div></div>
+      ${t.ll > 0 ? `<button class="btn lime wide" data-act="split-done" data-d="${t.d}">${ic('check', 16)} I split it</button>` : `<p class="muted sm" style="margin:6px 0 0">${splitRec(t.d) ? 'Split ✓ — nothing new since.' : 'Nothing sold yet today.'}</p>`}
+    </div>`;
+  return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3>${late.length ? `<span class="pill neg">${late.length} day${late.length > 1 ? 's' : ''} not split</span>` : ''}</div>
+    ${days.map(row).join('')}
+    ${late.length > 1 ? `<button class="btn wide" style="margin-top:10px" data-act="split-done" data-d="all">${ic('check', 16)} I split all of them (${fLL(sum(days.filter(t => t.ll > 0), t => t.ll))})</button>` : ''}
+  </section>`;
+}
 function shopSellForm() {
   const items = SHOP().items;
   if (!items.length) return emptyBox('bag', 'Add your first item to start selling.', `<button class="btn sm mt8" data-act="shop-new">${ic('plus', 14)} New item</button>`);
@@ -1573,6 +1606,8 @@ function shopSellForm() {
     <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho" required>
     <datalist id="shopWho">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${names.length ? `<div class="quick">${names.map(n => `<button type="button" class="chipbtn" data-act="shop-who" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+    <label class="lbl">Tip <span class="muted sm">(optional · extra they gave you → 🟡 profit)</span></label>
+    <input name="tip" type="number" min="0" step="any" placeholder="0" inputmode="numeric">
     <label class="lbl">Paid?</label>
     <div class="achips">
       <label class="achip"><input type="radio" name="acct" value="cash" checked><span><i class="pdot" style="background:#7CC743"></i>Paid now</span></label>
@@ -1601,7 +1636,8 @@ function sellCart(f) {
 }
 function sellTotal(f) {
   const t = f.querySelector('#sellTot'); if (!t) return;
-  t.textContent = fLL(sum([...f.querySelectorAll('input[name^=t_]')], i => toLL(+i.value || 0, shopItem(i.name.slice(2))?.cur || 'LL')));
+  const tip = Math.max(0, +f.tip?.value || 0);
+  t.textContent = fLL(sum([...f.querySelectorAll('input[name^=t_]')], i => toLL(+i.value || 0, shopItem(i.name.slice(2))?.cur || 'LL')) + tip) + (tip ? ' (tip ' + fLL(tip) + ')' : '');
 }
 // the user (22 Dec): "like Rida, how much from the shop"
 function shopBuyers() {
@@ -1679,6 +1715,7 @@ function pageShop() {
     </div>
     <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${(() => { const G = stockGoal(); return G && !G.doneOn ? 'Your 🟡 profit stays in the shop until it reaches the <b>' + fUSD(G.target) + '</b> goal below — you move it yourself.' : 'On ' + fmtDay(addDays(SPd.pe, 1)) + ' the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.'; })()}${lastP ? ` Last profit: ${fLL(lastP.ll)} on ${fmtDay(lastP.pay)}.` : ''} Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
+  ${drawerCard()}
   ${goalCard()}
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
@@ -1787,7 +1824,7 @@ function pageShopDays() {
   const cards = list.map(d => {
     const ds = days[d], t = tot(ds);
     const rows = [...ds.sales.sort((a, b) => (b.ts || 0) - (a.ts || 0)).map(x => `<div class="tx"><div class="ibox" style="color:#7CC743">${ic('bag')}</div>
-        <div class="t"><div>${x.qty}× ${esc(shopItem(x.item)?.name || '?')} · ${esc(x.who)}</div><div>${x.paidOn ? 'paid' : '<span class="neg">pay later</span>'} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}</div></div>
+        <div class="t"><div>${x.qty}× ${esc(shopItem(x.item)?.name || '?')} · ${esc(x.who)}</div><div>${x.paidOn ? 'paid' : '<span class="neg">pay later</span>'}${+x.tip ? ' · tip ' + native(+x.tip, x.cur) : ''} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}</div></div>
         <div class="amt pos">+${native(+x.total, x.cur)}</div></div>`),
       ...ds.buys.map(b => `<div class="tx"><div class="ibox" style="color:#F76B15">${ic('plus')}</div>
         <div class="t"><div>Bought ${b.qty}× ${esc(shopItem(b.item)?.name || '?')}</div><div>from 🟢 money to buy stock again</div></div>
@@ -1800,7 +1837,7 @@ function pageShopDays() {
         <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.later ? (p.paid ? `paid ${fLL(p.paid)} · <span class="neg">owes ${fLL(p.later)}</span>` : '<span class="neg">pay later</span>') : 'paid'}</span></div>
       </div>`).join('');
     return `<section class="card" style="margin-bottom:14px">
-      <div class="chead"><div class="ibox">${ic('calendar')}</div><h3>${d === TODAY ? 'Today · ' : ''}${fmtDay(d)}</h3><span class="pill">${t.n} sold</span></div>
+      <div class="chead"><div class="ibox">${ic('calendar')}</div><h3>${d === TODAY ? 'Today · ' : ''}${fmtDay(d)}</h3>${splitOn() && d >= S.settings.splitFrom ? (splitDone(d) ? `<button class="pill pos" data-act="split-undo" data-d="${d}" title="Tap to undo">✓ Split</button>` : '<span class="pill neg">Not split</span>') : ''}<span class="pill">${t.n} sold</span></div>
       <div class="stats shopstats" style="margin-bottom:10px">
         <div><span class="muted sm">Sold for</span><b>${fLL(t.ll)}</b></div>
         <div class="side keep"><span class="muted sm">🟢 To buy stock</span><b>${fLL(t.keep)}</b></div>
@@ -2203,6 +2240,16 @@ document.addEventListener('click', e => {
       const f = a.closest('form'), i = f && f['q_' + d.id]; if (!i) return;
       i.value = Math.max(0, Math.floor(+i.value || 0) + +d.d); sellCart(f); break;
     }
+    case 'split-done': {
+      const from = S.settings.splitFrom, ds = [];
+      if (d.d === 'all') { for (let x = from; x <= TODAY; x = addDays(x, 1)) if (drawerLeft(x).ll > 0) ds.push(x); } else ds.push(d.d);
+      S.settings.splitDone ||= {}; for (const x of ds) { const t = drawerDay(x, true); S.settings.splitDone[x] = { n: t.n, ll: t.ll, keep: t.keep, profit: t.profit, tip: t.tip }; }
+      save(); toast(ds.length > 1 ? ds.length + ' days split ✓' : 'Split ✓'); render(); break;
+    }
+    case 'split-undo': {
+      ask('Not split yet?', `${fmtDay(d.d)} goes back to "not split".`, 'Yes', () => { delete (S.settings.splitDone || {})[d.d]; save(); render(); });
+      break;
+    }
     case 'goal-move': {
       const G = stockGoal(); if (!G || !G.reached) return;
       ask(`Did you move ${fUSD(G.target)} to Neo?`, `${fUSD(+G.clients)} → Neo · Client payments (Fatima) and ${fUSD(G.target - G.clients)} → Neo · General savings. It comes from the shop profit, not from your Cash.`, 'Yes, I moved it', () => {
@@ -2471,12 +2518,13 @@ document.addEventListener('submit', e => {
       if (!lines.length) return toast('Tap + on what they took');
       const who = (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
       const later = v.acct === 'later', date = v.date || TODAY, oid = uid(), ts = Date.now();
+      const tip = Math.max(0, +v.tip || 0);
       lines.forEach(({ it, q, t }, n) => {
-        const total = t !== undefined && t !== '' && +t > 0 ? +t : saleTotal(it, q);
-        SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(total), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : date, acct: later ? null : v.acct, cover: later ? 'cash' : undefined, ts: ts + n });
+        const total = (t !== undefined && t !== '' && +t > 0 ? +t : saleTotal(it, q)) + (n === 0 ? tip : 0);   // the tip goes on the first line → all of it is 🟡 profit
+        SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(total), ...(n === 0 && tip ? { tip } : {}), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : date, acct: later ? null : v.acct, cover: later ? 'cash' : undefined, ts: ts + n });
       });
       const neg = lines.filter(l => shopStock(l.it.id) < 0).map(l => l.it.name);
-      save(); toast(`Sold to ${who}: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')}${later ? ' · pays later' : ''}${neg.length ? ' · below 0: ' + neg.join(', ') : ''}`); render(); break;
+      save(); toast(`Sold to ${who}: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')}${tip ? ' · tip ' + fLL(tip) : ''}${later ? ' · pays later' : ''}${neg.length ? ' · below 0: ' + neg.join(', ') : ''}`); render(); break;
     }
     case 'owe': {
       if (!(num('amount') > 0)) return toast('Write an amount');
@@ -2771,7 +2819,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);

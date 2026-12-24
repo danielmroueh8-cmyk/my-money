@@ -784,3 +784,15 @@ button, a, .stepbtn, .achip, .chipbtn { touch-action: manipulation; }
 
 /* shop profit goal (23 Dec) */
 .goalcard { margin-bottom: 18px; }
+
+/* split the drawer (24 Dec) */
+.drawer { margin-bottom: 18px; }
+.dday { padding: 12px 0; border-top: 1px solid var(--line, #eee); }
+.dday:first-of-type { border-top: 0; padding-top: 0; }
+.dtop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.dsplit { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.dsplit > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; }
+.dsplit b { font-size: 18px; }
+button.pill { border: 0; cursor: pointer; font: inherit; }
+.dsplit .side.keep { background: #e4f6dc; }
+.dsplit .side.prof { background: #fff4d6; }
