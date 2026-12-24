@@ -388,6 +388,10 @@ function migrate(s) {
       for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
       s.m27 = true;
     }
+    if (!s.m37) {
+      s.settings.mama = s.settings.mama || { name: 'Mama', daily: 50000, from: '2026-12-25', pays: [] };
+      s.m37 = true;
+    }
     if (!s.m36) {
       // the user (24 Dec): all sale money goes in a drawer; every evening split it into 🟢 and 🟡. Start on 25 Dec.
       s.settings.splitFrom = '2026-12-25'; s.settings.splitDone = s.settings.splitDone || {};
@@ -608,6 +612,8 @@ function events() {
       add({ date: x.paidOn, type: 'shopback', title: `${who} paid you back`, sub: `${fmtDay(x.paidOn)} · ${x.qty}× ${nm} · ${acctOf(to)?.short || ''}`, amount: +x.total, cur: x.cur, sign: 1, ts: x.paidTs || 0, acct: to }, backEff(to, x.cur, +x.total));
     }
   }
+  const M = S.settings.mama;
+  for (const p of M?.pays || []) if (p.date <= TODAY) add({ date: p.date, type: 'mama', title: `${M.name} paid you`, sub: `${fmtDay(p.date)} · ${M.name}'s ${fLL(+M.daily)} a day · Cash`, amount: +p.amount, cur: 'LL', sign: 1, ts: p.ts || 0, acct: 'cash' }, eff('cash', 'LL', +p.amount));
   const G = stockGoal();
   let used = 0;
   for (const p of shopProfitPeriods()) {
@@ -642,7 +648,7 @@ function events() {
     add({ date: x.date, type: 'exchange', title: x.plan === 'whish' ? 'Whish saving ($ → L.L wallet)' : x.cur === 'LL' ? 'Changed L.L → $' : 'Changed $ → L.L', sub: `${fmtDay(x.date)} · ${(x.acct || 'cash') === 'whish' ? 'Whish' : 'Cash'}${x.note ? ' · ' + x.note : ''}`, amount: +x.amount, cur: x.cur, got: +x.got, toCur, sign: 0, id: x.id, ts: x.ts || 0, acct: x.acct || 'cash' },
       [{ k: `${x.acct || 'cash'}:${x.cur}`, v: -x.amount }, { k: `${x.acct || 'cash'}:${toCur}`, v: +x.got }]);
   }
-  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
+  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, mama: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
   ev.sort((a, b) => b.date.localeCompare(a.date) || order[a.type] - order[b.type] || (b.ts || 0) - (a.ts || 0));
   ev.forEach(e => { e.ll = e.type === 'transfer' ? -toLL(e.fee, e.cur) : e.type === 'exchange' ? 0 : toLL(e.amount, e.cur) * e.sign; });
   return (EV = ev);
@@ -1029,6 +1035,7 @@ function pageOverview() {
       ${tx.length ? tx.map(e => txRow(e)).join('') : emptyBox('receipt', 'Nothing yet — your first week starts ' + fmtDay(firstWeek() > TODAY ? firstWeek() : TODAY))}
     </section>
 
+    ${mamaCard()}
     ${owedCard()}
     ${S.pots.map(p => potCard(p, t.b)).join('')}
     ${whishCard()}
@@ -1045,6 +1052,7 @@ function txIcon(e) {
   if (e.type === 'exchange') return box('swap', '#2BB5A0');
   if (e.type === 'adjust') return box('edit', '#666');
   if (e.type === 'owe' || e.type === 'oweback') return box('hand', '#F5A524');
+  if (e.type === 'mama') return box('heart', '#E5579A');
   if (e.type === 'shopbuy' || e.type === 'shopsale' || e.type === 'shopprofit' || e.type === 'shoplend' || e.type === 'shopback') return box('bag', '#F76B15');
   return box('coins', 'var(--dark)');
 }
@@ -1340,6 +1348,25 @@ function oweForm() {
     <div class="hint">This is not your spending: your daily money stays the same. When they pay you back, press <b>Got it back</b>.</div>
     <button class="btn dark wide">${ic('hand', 16)} Add</button>
   </form>`;
+}
+// the user (24 Dec): Mama gives 50,000 every day but pays a few days together → how much to take; paid → Cash, back to 0
+function mamaInfo() {
+  const M = S.settings.mama; if (!M || !(+M.daily > 0)) return null;
+  const days = TODAY < M.from ? 0 : daysBetween(M.from, TODAY) + 1;
+  const paid = sum(M.pays || [], p => +p.amount);
+  const owes = days * +M.daily - paid;
+  const last = (M.pays || []).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
+  return { M, days, paid, owes, last, daysOwed: Math.max(0, Math.round(owes / +M.daily)) };
+}
+function mamaCard() {
+  const I = mamaInfo(); if (!I) return '';
+  const { M, owes, last } = I;
+  const sinceTxt = TODAY < M.from ? `Starts on ${fmtDay(M.from)}.` : owes > 0 ? `${I.daysOwed} day${I.daysOwed === 1 ? '' : 's'} × ${fLL(+M.daily)}` : owes < 0 ? `She paid ${fLL(-owes)} ahead` : 'All paid ✓';
+  return `<section class="card mama"><div class="chead"><div class="ibox" style="color:#E5579A">${ic('heart')}</div><h3>${esc(M.name)} · ${fLL(+M.daily)} a day</h3></div>
+    <div class="row between"><div><span class="muted sm">She owes you</span><div class="bigfrac">${fLL(Math.max(0, owes))}</div></div><span class="muted sm">${sinceTxt}</span></div>
+    ${owes > 0 ? `<button class="btn lime wide" style="margin-top:12px" data-act="mama-paid">${ic('check', 16)} ${esc(M.name)} paid</button>` : ''}
+    ${last ? `<p class="muted sm" style="margin:10px 0 0">Last: ${fLL(+last.amount)} on ${fmtDay(last.date)} → Cash · <button class="link sm" data-act="mama-undo">Undo</button></p>` : ''}
+  </section>`;
 }
 function owedCard(always = false) {
   const open = (S.owed || []).filter(x => !x.back).sort((a, b) => a.date.localeCompare(b.date));
@@ -1887,6 +1914,7 @@ function summaryBlock() {
       ['Shop profit', sum(ev.filter(e => e.type === 'shopprofit'), ll), '#F5A524'],
       ['Loans', sum(ev.filter(e => e.type === 'loan'), ll), '#F76B15'],
       ['Other income', sum(ev.filter(e => e.type === 'income'), ll), '#A970FF'],
+      ['Mama', sum(ev.filter(e => e.type === 'mama'), ll), '#E5579A'],
       ['Paid back to you', sum(ev.filter(e => e.type === 'oweback'), ll), '#2BB5A0'],
     ].filter(r => r[1] > 0);
     const cats = CATS.map(c => [c.label, sum(ev.filter(e => e.type === 'spend' && (e.cat || 'other') === c.id), ll), c.color]).filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
@@ -2240,6 +2268,19 @@ document.addEventListener('click', e => {
       const f = a.closest('form'), i = f && f['q_' + d.id]; if (!i) return;
       i.value = Math.max(0, Math.floor(+i.value || 0) + +d.d); sellCart(f); break;
     }
+    case 'mama-paid': {
+      const I = mamaInfo(); if (!I) return;
+      openModal(`Did ${esc(I.M.name)} pay you?`, `<form data-form="mamapaid" class="sform" autocomplete="off">
+        <p class="muted" style="margin-top:0">She owes you <b style="color:var(--ink)">${fLL(I.owes)}</b> (${I.daysOwed} days). If she gave less, change the number — the rest stays on her.</p>
+        <label class="lbl">She gave you (L.L)</label><input name="amount" type="number" min="0" step="any" value="${I.owes}" required>
+        <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn lime">${ic('cash', 16)} Yes → Cash</button></div></form>`);
+      break;
+    }
+    case 'mama-undo': {
+      const I = mamaInfo(); if (!I?.last) return;
+      ask('Undo the last payment?', `${fLL(+I.last.amount)} on ${fmtDay(I.last.date)} comes out of your Cash and goes back on ${esc(I.M.name)}.`, 'Undo', () => { I.M.pays = I.M.pays.filter(p => p !== I.last); EV = null; save(); toast('Undone'); render(); });
+      break;
+    }
     case 'split-done': {
       const from = S.settings.splitFrom, ds = [];
       if (d.d === 'all') { for (let x = from; x <= TODAY; x = addDays(x, 1)) if (drawerLeft(x).ll > 0) ds.push(x); } else ds.push(d.d);
@@ -2554,6 +2595,11 @@ document.addEventListener('submit', e => {
       (S.exchanges ||= []).push({ id: uid(), date: v.date || TODAY, acct: f.dataset.acct || 'cash', cur: v.cur, amount: num('amount'), got: num('got'), note: (v.note || '').trim(), ts: Date.now() });
       save(); closeModal(); toast(`Changed ${native(num('amount'), v.cur)} → ${native(num('got'), v.cur === 'LL' ? 'USD' : 'LL')}`); render(); break;
     }
+    case 'mamapaid': {
+      const amt = Math.round(num('amount') || 0); if (!(amt > 0)) return toast('Write how much she gave');
+      const M = S.settings.mama; (M.pays ||= []).push({ id: uid(), date: TODAY, amount: amt, ts: Date.now() });
+      EV = null; save(); closeModal(); toast(`+${fLL(amt)} to Cash ✓`); render(); break;
+    }
     case 'countall': {
       const b = balances(), done = [];
       for (const [k, raw] of Object.entries(v)) {
@@ -2819,7 +2865,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
