@@ -796,3 +796,9 @@ button, a, .stepbtn, .achip, .chipbtn { touch-action: manipulation; }
 button.pill { border: 0; cursor: pointer; font: inherit; }
 .dsplit .side.keep { background: #e4f6dc; }
 .dsplit .side.prof { background: #fff4d6; }
+
+/* 28 Dec: search in Sell, phone hides My items */
+.sellfind { margin: 4px 0 10px; }
+.sellit[hidden] { display: none !important; }
+@media (max-width: 820px) { .myitems { display: none !important; } }
+.fricount { margin-bottom: 18px; }

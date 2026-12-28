@@ -388,6 +388,22 @@ function migrate(s) {
       for (const x of s.shop.sales) if (!(+x.keepEach > 0)) { const it = s.shop.items.find(i => i.id === x.item); if (it) x.keepEach = it.keep; }
       s.m27 = true;
     }
+    if (!s.m39) {
+      // the user (28 Dec): the $150 goal is reached (moved to Neo by hand; the user types all money again with "Count all my money").
+      // From 1 Jan the shop profit works in 4-week periods with a $50 goal; at the end the user chooses where the profit goes.
+      s.settings.stockGoal = null;
+      s.settings.shopPlan = s.settings.shopPlan || { oldFrom: '2026-12-18', from: '2027-01-01', weeks: 4, goal: 50, moves: {} };
+      // Whish saving = Bilal's client payment saving: starts again on 1 Jan ($1.80 every 2 days × 14, then again)
+      if (s.settings.whishPlan) Object.assign(s.settings.whishPlan, { start: '2027-01-01', name: 'Bilal · Whish saving' });
+      for (const x of s.exchanges || []) if (x.plan === 'whish') x.plan = 'whish-old';   // money stays as it is, only the count starts again
+      s.settings.counts = s.settings.counts || {};
+      s.m38 = true; s.m39 = true;
+    }
+    if (!s.m38) {
+      // the user (25 Dec): the shop goal is $125, all for the user (Neo · General savings); Fatima's $25 comes from elsewhere
+      if (s.settings.stockGoal && !s.settings.stockGoal.doneOn) Object.assign(s.settings.stockGoal, { target: 125, clients: 0 });
+      s.m38 = true;
+    }
     if (!s.m37) {
       s.settings.mama = s.settings.mama || { name: 'Mama', daily: 50000, from: '2026-12-25', pays: [] };
       s.m37 = true;
@@ -405,7 +421,7 @@ function migrate(s) {
     if (!s.m34) {
       // the user (23 Dec): undo the "Stock money" part; the goal is $150 of shop profit, moved by hand in one go
       s.pots = s.pots.filter(p => p.id !== 'stock');
-      s.settings.stockGoal = { target: 150, clients: 25, from: '2026-12-18', doneOn: null };
+      s.settings.stockGoal = { target: 125, clients: 0, from: '2026-12-18', doneOn: null };   // 25 Dec: $125, all for the user
       // the Neo saving of 18 – 31 Dec counts as paid: that money (and the one before 18 Dec) went into the shop stock
       s.settings.potPaidElse = { ...(s.settings.potPaidElse || {}), '2026-12-18': 'used for the shop stock' };
       s.m33 = true; s.m34 = true;
@@ -607,30 +623,22 @@ function events() {
     if (x.cover !== 'cash' || x.date > TODAY) continue;
     const nm = (S.shop.items.find(i => i.id === x.item) || {}).name || '?', who = (x.who || '').trim() || 'someone';
     add({ date: x.date, type: 'shoplend', title: `Shop: you paid for ${who} (pay later)`, sub: `${fmtDay(x.date)} · ${x.qty}× ${nm} · Cash`, amount: +x.total, cur: x.cur, sign: -1, ts: x.ts || 0, acct: 'cash' }, walletEff('cash', x.cur, -x.total));
-    if (x.paidOn && x.paidOn <= TODAY) {
+    for (const p of x.parts || []) if (p.date <= TODAY) { const to = p.to || 'cash'; add({ date: p.date, type: 'shopback', title: `${who} paid you a part`, sub: `${fmtDay(p.date)} · ${x.qty}× ${nm} · ${acctOf(to)?.short || ''}`, amount: +p.amount, cur: x.cur, sign: 1, ts: p.ts || 0, acct: to }, backEff(to, x.cur, +p.amount)); }
+    if (x.paidOn && x.paidOn <= TODAY && owedOf(x) > 0) {
       const to = x.back || 'cash';
-      add({ date: x.paidOn, type: 'shopback', title: `${who} paid you back`, sub: `${fmtDay(x.paidOn)} · ${x.qty}× ${nm} · ${acctOf(to)?.short || ''}`, amount: +x.total, cur: x.cur, sign: 1, ts: x.paidTs || 0, acct: to }, backEff(to, x.cur, +x.total));
+      add({ date: x.paidOn, type: 'shopback', title: `${who} paid you back`, sub: `${fmtDay(x.paidOn)} · ${x.qty}× ${nm} · ${acctOf(to)?.short || ''}`, amount: owedOf(x), cur: x.cur, sign: 1, ts: x.paidTs || 0, acct: to }, backEff(to, x.cur, owedOf(x)));
     }
   }
   const M = S.settings.mama;
   for (const p of M?.pays || []) if (p.date <= TODAY) add({ date: p.date, type: 'mama', title: `${M.name} paid you`, sub: `${fmtDay(p.date)} · ${M.name}'s ${fLL(+M.daily)} a day · Cash`, amount: +p.amount, cur: 'LL', sign: 1, ts: p.ts || 0, acct: 'cash' }, eff('cash', 'LL', +p.amount));
-  const G = stockGoal();
-  let used = 0;
-  for (const p of shopProfitPeriods()) {
-    if (!p.ll) continue;
-    let ll = Math.round(p.ll), date = p.pay;
-    if (G) {
-      const take = Math.min(ll, Math.max(0, G.ll - used)); used += take; ll -= take;
-      if (ll <= 0) continue;
-      if (!G.doneOn) continue;            // goal not moved yet: everything stays in the shop
-      if (G.doneOn > date) date = G.doneOn;
+  const SPL = S.settings.shopPlan;
+  const MV_TO = { cash: ['cash', 'Cash'], whish: ['whish', 'Whish'], general: ['neo.general', 'Neo · General savings'], clients: ['neo.clients', 'Neo · Client payments'] };
+  for (const [ps, m] of Object.entries(SPL?.moves || {})) {
+    if (!m || !m.date || m.date > TODAY) continue;
+    for (const [k, [acct, nm]] of Object.entries(MV_TO)) {
+      const ll = Math.round(+m[k] || 0); if (!(ll > 0) || !acctOf(acct)) continue;
+      add({ date: m.date, type: 'shopprofit', title: `Shop profit → ${nm}`, sub: `${fmtDay(m.date)} · profit of ${fmtDM(ps)} – ${fmtDM(shopPerOf(ps).pe)}`, amount: ll, cur: 'LL', sign: 1, src: 'Shop profit', color: '#F5A524', ts: m.ts || 0, acct }, backEff(acct, 'LL', ll));
     }
-    if (date > TODAY) continue;
-    add({ date, type: 'shopprofit', title: 'Shop profit', sub: `${fmtDay(date)} · profit of ${fmtDM(p.ps)} – ${fmtDM(p.pe)} · Cash`, amount: ll, cur: 'LL', sign: 1, src: 'Shop profit', color: '#F5A524', ts: 0, acct: 'cash' }, eff('cash', 'LL', ll));
-  }
-  if (G && G.doneOn && G.doneOn <= TODAY) {
-    const cl = +G.clients || 0, me = Math.max(0, G.target - cl);
-    add({ date: G.doneOn, type: 'shopprofit', title: 'Shop profit → Neo (stock money back)', sub: `${fmtDay(G.doneOn)} · ${fUSD(cl)} Client payments · ${fUSD(me)} General savings`, amount: G.target, cur: 'USD', sign: 1, src: 'Shop profit', color: '#F5A524', ts: 0, acct: 'neo.general' }, [...eff('neo.clients', 'USD', cl), ...eff('neo.general', 'USD', me)]);
   }
   for (const t of S.transfers) {
     if (t.date > TODAY) continue;
@@ -645,7 +653,7 @@ function events() {
   for (const x of S.exchanges || []) {
     if (x.date > TODAY || x.before) continue;   // 'before' = already done before using the site: counts for the plan only
     const toCur = x.cur === 'LL' ? 'USD' : 'LL';
-    add({ date: x.date, type: 'exchange', title: x.plan === 'whish' ? 'Whish saving ($ → L.L wallet)' : x.cur === 'LL' ? 'Changed L.L → $' : 'Changed $ → L.L', sub: `${fmtDay(x.date)} · ${(x.acct || 'cash') === 'whish' ? 'Whish' : 'Cash'}${x.note ? ' · ' + x.note : ''}`, amount: +x.amount, cur: x.cur, got: +x.got, toCur, sign: 0, id: x.id, ts: x.ts || 0, acct: x.acct || 'cash' },
+    add({ date: x.date, type: 'exchange', title: /^whish/.test(x.plan || '') ? 'Whish saving ($ → L.L wallet)' : x.cur === 'LL' ? 'Changed L.L → $' : 'Changed $ → L.L', sub: `${fmtDay(x.date)} · ${(x.acct || 'cash') === 'whish' ? 'Whish' : 'Cash'}${x.note ? ' · ' + x.note : ''}`, amount: +x.amount, cur: x.cur, got: +x.got, toCur, sign: 0, id: x.id, ts: x.ts || 0, acct: x.acct || 'cash' },
       [{ k: `${x.acct || 'cash'}:${x.cur}`, v: -x.amount }, { k: `${x.acct || 'cash'}:${toCur}`, v: +x.got }]);
   }
   const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, mama: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
@@ -864,7 +872,7 @@ function whishCard() {
       : `<button class="potbtn big" data-act="save-whish" style="--pc:#A970FF"><span class="pcheck">${ic('check', 18)}</span><span class="pb-txt"><span class="pb-t">I moved ${fUSD(amt)}</span><span class="pb-s">Whish: $ → L.L wallet</span></span>${ic('arrow', 18)}</button>`;
   }
   return `<section class="card pot">
-    <div class="chead"><div class="ibox" style="color:#A970FF">${ic('phone')}</div><h3>Whish saving</h3><span class="pill">${fUSD(amt)} every ${w.everyDays} days</span></div>
+    <div class="chead"><div class="ibox" style="color:#A970FF">${ic('phone')}</div><h3>${esc(w.name || 'Whish saving')}</h3><span class="pill">${fUSD(amt)} every ${w.everyDays} days</span></div>
     ${body}
     <div class="stats mt8"><div><div class="lbl">Each 4 weeks</div><b>${fUSD(amt * w.times)}</b></div><div><div class="lbl">In the L.L wallet</div><b>${fLL(b['whish:LL'] || 0)}</b></div></div>
     ${btn}
@@ -1035,6 +1043,7 @@ function pageOverview() {
       ${tx.length ? tx.map(e => txRow(e)).join('') : emptyBox('receipt', 'Nothing yet — your first week starts ' + fmtDay(firstWeek() > TODAY ? firstWeek() : TODAY))}
     </section>
 
+    ${fridayCard()}
     ${mamaCard()}
     ${owedCard()}
     ${S.pots.map(p => potCard(p, t.b)).join('')}
@@ -1358,6 +1367,21 @@ function mamaInfo() {
   const last = (M.pays || []).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
   return { M, days, paid, owes, last, daysOwed: Math.max(0, Math.round(owes / +M.daily)) };
 }
+// the user (28 Dec): matching every day is hard → count once a week (weeks Fri → Thu); the difference = small spending not written
+function fridayCard() {
+  const C = (S.settings.counts || {})[WS], b = balances();
+  if (C) {
+    const made = C.made || [], lost = sum(made.filter(m => m.delta < 0), m => toLL(-m.delta, m.cur)), extra = sum(made.filter(m => m.delta > 0), m => toLL(m.delta, m.cur));
+    return `<section class="card fricount"><div class="chead"><div class="ibox">🧮</div><h3>Weekly count</h3><span class="pill pos">✓ ${fmtDay(C.date)}</span></div>
+      <p class="muted sm" style="margin:0">${made.length ? (lost ? `Small spending not written: <b class="neg">${fLL(lost)}</b>. ` : '') + (extra ? `Extra money: <b class="pos">${fLL(extra)}</b>. ` : '') : 'Everything matched ✓ '}Next count: ${fmtDay(addDays(WS, 7))}. <button class="link sm" data-act="fricount-undo">Undo</button></p></section>`;
+  }
+  const row = (key, lbl, cur) => `<div><label class="lbl">${lbl}</label><input name="c_${key}" type="number" step="any" placeholder="site: ${native(b[key] || 0, cur)}"></div>`;
+  return `<section class="card fricount"><div class="chead"><div class="ibox">🧮</div><h3>Friday count</h3><span class="pill">week ${fmtDM(WS)} – ${fmtDM(addDays(WS, 6))}</span></div>
+    <form data-form="fricount" class="sform" autocomplete="off">
+      <p class="muted sm" style="margin:0 0 8px">Count what you really have and write it. The difference is saved as "Small spending (not written)". Leave a box empty to skip it.</p>
+      <div class="two">${row('cash:LL', 'Cash (L.L)', 'LL')}${row('cash:USD', 'Cash ($)', 'USD')}${row('whish:USD', 'Whish ($)', 'USD')}</div>
+      <button class="btn dark wide" style="margin-top:12px">${ic('check', 16)} Save my count</button></form></section>`;
+}
 function mamaCard() {
   const I = mamaInfo(); if (!I) return '';
   const { M, owes, last } = I;
@@ -1471,15 +1495,62 @@ function stockGoal() {
   const usd = profitLL / rate();
   return { ...g, target: +g.target, ll, profitLL, usd, pct: Math.min(1, usd / +g.target), left: Math.max(0, +g.target - usd), reached: usd >= +g.target - 0.004 };
 }
+const goalSplit = G => (+G.clients > 0 ? `${fUSD(+G.clients)} → Neo · Client payments (Fatima) and ${fUSD(G.target - G.clients)} → Neo · General savings` : `all ${fUSD(G.target)} → Neo · General savings`);
 function goalCard() {
   const G = stockGoal(); if (!G) return '';
   if (G.doneOn) return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Stock money goal</h3><span class="pill">Done ✓</span></div>
-    <p class="muted sm" style="margin:0">On ${fmtDay(G.doneOn)} you moved ${fUSD(G.target)} to Neo (${fUSD(+G.clients)} Client payments · ${fUSD(G.target - G.clients)} General savings). Your profit goes to Cash every 2 weeks again. <button class="link sm" data-act="goal-undo">Undo</button></p></section>`;
+    <p class="muted sm" style="margin:0">On ${fmtDay(G.doneOn)} you moved ${fUSD(G.target)} to Neo (${goalSplit(G)}). Your profit goes to Cash every 2 weeks again. <button class="link sm" data-act="goal-undo">Undo</button></p></section>`;
   return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Get back the stock money</h3><span class="pill">${Math.floor(G.pct * 100)}%</span></div>
     <div class="row between"><div class="bigfrac">${fUSD(Math.floor(G.usd * 100) / 100)}<span> / ${fUSD(G.target)}</span></div><span class="muted sm">${fLL(G.profitLL)}</span></div>
     <div class="bar"><i style="width:${G.pct * 100}%;background:#F5A524"></i></div>
-    <p class="muted sm" style="margin:8px 0 0">🟡 Your shop profit (at ${fLL(rate())} = $1) stays here until it reaches <b>${fUSD(G.target)}</b>. ${G.reached ? '<b class="pos">You reached it!</b> Move it to Neo now:' : `<b>${fUSD(Math.ceil(G.left * 100) / 100)}</b> left. Nothing is moved until you do it.`} Then ${fUSD(+G.clients)} → Client payments (Fatima) and ${fUSD(G.target - G.clients)} → General savings.</p>
+    <p class="muted sm" style="margin:8px 0 0">🟡 Your shop profit (at ${fLL(rate())} = $1) stays here until it reaches <b>${fUSD(G.target)}</b>. ${G.reached ? '<b class="pos">You reached it!</b> Move it to Neo now:' : `<b>${fUSD(Math.ceil(G.left * 100) / 100)}</b> left. Nothing is moved until you do it.`} Then ${goalSplit(G)}.</p>
     ${G.reached ? `<button class="btn lime wide" style="margin-top:12px" data-act="goal-move">${ic('check', 16)} I moved ${fUSD(G.target)} to Neo</button>` : ''}</section>`;
+}
+// the user (28 Dec): 18 – 31 Dec is one period (its profit went to Neo with the $150), then 4-week periods from 1 Jan
+function shopPerOf(d) {
+  const Pl = S.settings.shopPlan; if (!Pl) { const s = savePeriod(); return { ps: s.ps, pe: s.pe }; }
+  if (d < Pl.from) return { ps: Pl.oldFrom, pe: addDays(Pl.from, -1), old: true };
+  const len = 7 * (+Pl.weeks || 4), k = Math.floor(daysBetween(Pl.from, d) / len), ps = addDays(Pl.from, k * len);
+  return { ps, pe: addDays(ps, len - 1), k };
+}
+const shopPer = () => shopPerOf(TODAY);
+const perProfitLL = (ps, pe) => sum(SHOP().sales.filter(x => x.date >= ps && x.date <= pe), x => toLL(saleProfit(x), x.cur));
+function perInfo(ps) {
+  const Pl = S.settings.shopPlan, p = shopPerOf(ps), ll = Math.round(perProfitLL(p.ps, p.pe)), goal = +Pl?.goal || 0;
+  const usd = ll / rate();
+  return { ...p, ll, usd, goal, pct: goal ? usd / goal : 0, ended: p.pe < TODAY, move: Pl?.moves?.[p.ps] || null };
+}
+// every 4-week period from 1 Jan up to now (newest first)
+function shopPerList() {
+  const Pl = S.settings.shopPlan; if (!Pl) return [];
+  const out = []; for (let ps = Pl.from; ps <= TODAY; ps = addDays(shopPerOf(ps).pe, 1)) out.push(perInfo(ps));
+  return out.reverse();
+}
+const perWaiting = () => shopPerList().filter(p => p.ended && !p.move && p.ll > 0);
+function shopGoalCard() {
+  const Pl = S.settings.shopPlan; if (!Pl) return '';
+  const wait = perWaiting().map(p => `<div class="dday"><div class="dtop"><b>${fmtDM(p.ps)} – ${fmtDM(p.pe)} ended 🎉</b><span class="muted sm">${Math.round(p.pct * 100)}% of ${fUSD(p.goal)}</span></div>
+      <p class="muted sm" style="margin:0 0 10px">Profit <b style="color:var(--ink)">${fLL(p.ll)}</b> = ${fUSD(Math.floor(p.usd * 100) / 100)}. It waits here until you choose where it goes.</p>
+      <button class="btn lime wide" data-act="shopmove" data-ps="${p.ps}">${ic('arrow', 16)} Where does it go?</button></div>`).join('');
+  const cur = shopPer();
+  if (cur.old) return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Shop goal</h3><span class="pill">from ${fmtDM(Pl.from)}</span></div>
+    ${wait}<p class="muted sm" style="margin:0">✓ The ${fmtDM(cur.ps)} – ${fmtDM(cur.pe)} profit is already in Neo (with your ${fUSD(150)}). From <b>${fmtDay(Pl.from)}</b>: goal <b>${fUSD(+Pl.goal)}</b> profit every ${Pl.weeks} weeks.</p></section>`;
+  const I = perInfo(cur.ps), left = daysBetween(TODAY, I.pe);
+  return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Shop goal · ${fmtDM(I.ps)} – ${fmtDM(I.pe)}</h3><span class="pill ${I.pct >= 1 ? 'pos' : ''}">${Math.floor(I.pct * 100)}%</span></div>
+    ${wait}
+    <div class="row between"><div class="bigfrac">${fUSD(Math.floor(I.usd * 100) / 100)}<span> / ${fUSD(I.goal)}</span></div><span class="muted sm">${fLL(I.ll)}</span></div>
+    <div class="bar"><i style="width:${Math.min(1, I.pct) * 100}%;background:#F5A524"></i></div>
+    <p class="muted sm" style="margin:8px 0 0">${I.pct >= 1 ? '<b class="pos">Goal reached 🎉</b> Keep going — it can go over 100%.' : `<b>${fUSD(Math.ceil((I.goal - I.usd) * 100) / 100)}</b> left.`} ${left > 0 ? left + ' day' + (left === 1 ? '' : 's') + ' left.' : 'Last day.'} Nothing moves by itself: when the ${Pl.weeks} weeks end you choose where the profit goes.</p>
+  </section>`;
+}
+function shopPerCard() {
+  const Pl = S.settings.shopPlan; if (!Pl) return '';
+  const rows = shopPerList().map(p => {
+    const m = p.move, where = m ? [['cash', 'Cash'], ['whish', 'Whish'], ['general', 'Neo General'], ['clients', 'Neo Clients']].filter(([k]) => +m[k] > 0).map(([k, n]) => n + ' ' + fLL(+m[k])).join(' · ') : '';
+    return `<div class="ci"><div class="t"><b>${fmtDM(p.ps)} – ${fmtDM(p.pe)}${p.ended ? '' : ' · now'}</b><span>${fLL(p.ll)} · ${fUSD(Math.floor(p.usd * 100) / 100)} · <b class="${p.pct >= 1 ? 'pos' : ''}">${Math.round(p.pct * 100)}%</b> of ${fUSD(p.goal)}${m ? ' · → ' + where + ' · <button class="link sm" data-act="shopmove-undo" data-ps="' + p.ps + '">Undo</button>' : p.ended && p.ll > 0 ? ' · <button class="link sm" data-act="shopmove" data-ps="' + p.ps + '">Choose where it goes</button>' : ''}</span></div></div>`;
+  }).join('');
+  return `<section class="card" style="margin-top:18px"><div class="chead"><div class="ibox">🏪</div><h3>Shop profit · every ${Pl.weeks} weeks</h3><span class="pill">goal ${fUSD(+Pl.goal)}</span></div>
+    <div class="items">${rows}<div class="ci"><div class="t"><b>${fmtDM(Pl.oldFrom)} – ${fmtDM(addDays(Pl.from, -1))}</b><span>→ Neo (stock money back, with your ${fUSD(150)}) ✓</span></div></div></div></section>`;
 }
 function shopProfitPeriods() {
   const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, anchor = weekStart(S.settings.saveStart || '2026-11-20');
@@ -1492,10 +1563,12 @@ function shopProfitPeriods() {
 }
 // price of q pieces, using the offer (e.g. 2 for 90,000) for each full group
 const saleTotal = (it, q) => (+it.dealQty > 1 && +it.dealPrice > 0 ? Math.floor(q / it.dealQty) * +it.dealPrice + (q % it.dealQty) * +it.price : q * +it.price);
+const partsOf = s => sum(s.parts || [], p => +p.amount);
+const owedOf = s => Math.max(0, +s.total - partsOf(s));
 const shopOwes = () => {
   const by = {};
   for (const s of SHOP().sales.filter(s => !s.paidOn)) (by[s.who] ||= []).push(s);
-  return Object.entries(by).map(([who, list]) => ({ who, list, ll: sum(list, s => toLL(+s.total, s.cur)), days: Math.max(0, daysBetween(list.map(s => s.date).sort()[0], TODAY)) })).sort((a, b) => b.days - a.days || b.ll - a.ll);
+  return Object.entries(by).map(([who, list]) => ({ who, list, ll: sum(list, s => toLL(owedOf(s), s.cur)), paidPart: sum(list, s => toLL(partsOf(s), s.cur)), days: Math.max(0, daysBetween(list.map(s => s.date).sort()[0], TODAY)) })).sort((a, b) => b.days - a.days || b.ll - a.ll);
 };
 const payChips = (name, withLater, withNone) => `<div class="achips">
   <label class="achip"><input type="radio" name="${name}" value="cash" checked><span><i class="pdot" style="background:#2BB5A0"></i>Cash</span></label>
@@ -1559,10 +1632,14 @@ document.addEventListener('input', e => {
   const out = $('#shopProfit');
   if (out) out.innerHTML = shopProfitText(v.cur, cost, +v.price, per, Math.floor(+v.dealQty || 0), +v.dealPrice || 0, +v.keep || 0) || 'Write the prices to see your profit';
 });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.name === 'find') e.preventDefault(); });
 document.addEventListener('change', e => { if (e.target.closest('form[data-form=shopitem]') && e.target.type === 'radio') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 // the sell form: + / − and typing a number update the order list; a price you type yourself stays
 document.addEventListener('input', e => {
+  const mv = e.target.closest('form[data-form=shopmove]');
+  if (mv) { const o = $('#mvCash'); if (o) { const r = (+mv.dataset.total || 0) - sum([...mv.querySelectorAll('[data-mv]')], i => Math.max(0, +i.value || 0)); o.textContent = fLL(r); o.className = r < 0 ? 'neg' : ''; } return; }
   const f = e.target.closest('form[data-form=shopsell]'); if (!f) return;
+  if (e.target.name === 'find') { const q = e.target.value.trim().toLowerCase(); f.querySelectorAll('.sellit').forEach(r => { r.hidden = !!q && !(r.dataset.name || '').includes(q); }); const nb = f.querySelector('.findnone'); if (nb) nb.hidden = !q || !![...f.querySelectorAll('.sellit')].some(r => !r.hidden); return; }
   if (e.target.name.startsWith('t_')) { e.target.dataset.auto = ''; sellTotal(f); return; }
   if (e.target.name.startsWith('q_')) sellCart(f);
   if (e.target.name === 'tip') sellTotal(f);
@@ -1603,18 +1680,15 @@ const splitDone = d => { const r = splitRec(d); return r === true || (!!r && dra
 function drawerLeft(d) { const t = drawerDay(d, true), r = splitRec(d); if (!r || r === true) return r === true ? { ...t, n: 0, ll: 0, keep: 0, profit: 0, tip: 0 } : t; return { ...t, n: Math.max(0, t.n - r.n), ll: t.ll - r.ll, keep: t.keep - r.keep, profit: t.profit - r.profit, tip: t.tip - (r.tip || 0), part: true }; }
 function drawerCard() {
   const from = S.settings.splitFrom; if (!from) return '';
-  const days = [];
-  for (let d = from; d <= TODAY; d = addDays(d, 1)) { if (splitDone(d) && d !== TODAY) continue; const t = drawerLeft(d); if (t.ll > 0 || d === TODAY) days.push(t); }
-  const late = days.filter(t => t.d < TODAY);
-  if (TODAY < from) return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3></div><p class="muted sm" style="margin:0">Starts on ${fmtDay(from)}. Put all the money you sell for in the drawer; every evening this tells you how much is 🟢 and how much is 🟡.</p></section>`;
-  const row = t => `<div class="dday">
-      <div class="dtop"><b>${t.d === TODAY ? 'Today · ' : ''}${fmtDay(t.d)}</b><span class="muted sm">${t.part ? 'since you split · ' : ''}${t.n} sold · in the drawer <b style="color:var(--ink)">${fLL(t.ll)}</b></span></div>
-      <div class="dsplit"><div class="side keep"><span class="muted sm">🟢 Put aside to buy stock</span><b>${fLL(t.keep)}</b></div><div class="side prof"><span class="muted sm">🟡 Put to profit</span><b class="pos">${fLL(t.profit)}</b>${t.tip ? `<span class="muted sm">with tip ${fLL(t.tip)}</span>` : ''}</div></div>
-      ${t.ll > 0 ? `<button class="btn lime wide" data-act="split-done" data-d="${t.d}">${ic('check', 16)} I split it</button>` : `<p class="muted sm" style="margin:6px 0 0">${splitRec(t.d) ? 'Split ✓ — nothing new since.' : 'Nothing sold yet today.'}</p>`}
-    </div>`;
-  return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3>${late.length ? `<span class="pill neg">${late.length} day${late.length > 1 ? 's' : ''} not split</span>` : ''}</div>
-    ${days.map(row).join('')}
-    ${late.length > 1 ? `<button class="btn wide" style="margin-top:10px" data-act="split-done" data-d="all">${ic('check', 16)} I split all of them (${fLL(sum(days.filter(t => t.ll > 0), t => t.ll))})</button>` : ''}
+  if (TODAY < from) return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3></div><p class="muted sm" style="margin:0">Starts on ${fmtDay(from)}. Put all the money you sell for in the drawer; this tells you how much is 🟢 and how much is 🟡.</p></section>`;
+  // the user (28 Dec): every day not split yet goes in ONE total
+  const days = []; for (let d = from; d <= TODAY; d = addDays(d, 1)) { const t = drawerLeft(d); if (t.ll > 0) days.push(t); }
+  const T = { n: sum(days, t => t.n), ll: sum(days, t => t.ll), keep: sum(days, t => t.keep), profit: sum(days, t => t.profit), tip: sum(days, t => t.tip) };
+  const when = !days.length ? '' : days.length === 1 ? (days[0].d === TODAY ? 'Today' : fmtDay(days[0].d)) : `${fmtDM(days[0].d)} – ${fmtDM(days[days.length - 1].d)} · ${days.length} days`;
+  return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3>${days.length ? `<span class="pill">${when}</span>` : ''}</div>
+    ${days.length ? `<div class="dday"><div class="dtop"><b>Not split yet</b><span class="muted sm">${T.n} sold · in the drawer <b style="color:var(--ink)">${fLL(T.ll)}</b></span></div>
+      <div class="dsplit"><div class="side keep"><span class="muted sm">🟢 Put aside to buy stock</span><b>${fLL(T.keep)}</b></div><div class="side prof"><span class="muted sm">🟡 Put to profit</span><b class="pos">${fLL(T.profit)}</b>${T.tip ? `<span class="muted sm">with tip ${fLL(T.tip)}</span>` : ''}</div></div>
+      <button class="btn lime wide" data-act="split-done" data-d="all">${ic('check', 16)} I split it</button></div>` : '<p class="muted sm" style="margin:0">All split ✓ — nothing new in the drawer.</p>'}
   </section>`;
 }
 function shopSellForm() {
@@ -1624,10 +1698,11 @@ function shopSellForm() {
   // the user (22 Dec): one person often takes many things: tap + on each, write the name once, press Sold once
   return `<form data-form="shopsell" class="sform" autocomplete="off">
     <label class="lbl">What did they take? <span class="muted sm">tap + for each piece</span></label>
-    <div class="sellist">${items.map(it => { const st = shopStock(it.id); return `<div class="sellit" data-id="${it.id}">
+    <input type="search" name="find" class="sellfind" placeholder="🔍 Search an item…" autocomplete="off" enterkeyhint="search">
+    <div class="sellist">${items.map(it => { const st = shopStock(it.id); return `<div class="sellit" data-id="${it.id}" data-name="${esc(it.name.toLowerCase())}">
       <div class="t"><b>${esc(it.name)}</b><span>${native(+it.price, it.cur)}${+it.dealQty > 1 ? ' · ' + it.dealQty + ' for ' + native(+it.dealPrice, it.cur) : ''} · <span class="${st > 0 ? '' : 'neg'}">${st} left</span></span></div>
       <div class="step"><button type="button" class="stepbtn" data-act="cart" data-id="${it.id}" data-d="-1" aria-label="Less">−</button><input name="q_${it.id}" type="number" min="0" step="1" value="0" inputmode="numeric" aria-label="How many ${esc(it.name)}"><button type="button" class="stepbtn plus" data-act="cart" data-id="${it.id}" data-d="1" aria-label="More">+</button></div>
-    </div>`; }).join('')}</div>
+    </div>`; }).join('')}<p class="muted sm findnone" hidden style="margin:6px 2px">No item with that name.</p></div>
     <div class="cart" id="sellCart"><div class="muted sm">Nothing yet. Tap <b>+</b> on what they took.</div></div>
     <label class="lbl">Who bought it?</label>
     <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho" required>
@@ -1668,7 +1743,7 @@ function sellTotal(f) {
 }
 // the user (22 Dec): "like Rida, how much from the shop"
 function shopBuyers() {
-  const SPd = savePeriod(), ppl = {};
+  const SPd = shopPer(), ppl = {};
   for (const x of SHOP().sales) {
     const who = (x.who || '').trim() || 'No name', v = toLL(+x.total, x.cur);
     const p = (ppl[who.toLowerCase()] ||= { who, ll: 0, n: 0, owes: 0, p2: 0, last: '' });
@@ -1679,7 +1754,7 @@ function shopBuyers() {
   return Object.values(ppl).sort((x, y) => y.ll - x.ll);
 }
 function buyerRows(list) {
-  const SPd = savePeriod();
+  const SPd = shopPer();
   return `<div class="people">${list.map(p => `<div class="prow">
       <div class="t"><b>${esc(p.who)}</b><span>${p.n} ${p.n === 1 ? "piece" : "pieces"} · last ${fmtDM(p.last)} · ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}: ${fLL(p.p2)}</span></div>
       <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.owes ? `<span class="neg">owes ${fLL(p.owes)}</span>` : 'all paid'}</span></div>
@@ -1694,8 +1769,7 @@ function pageShop() {
   const paid = sh.sales; // every sale counts at once, paid or not
   const keepLL = shopKeepLL();
   const lowItems = sh.items.filter(it => shopStock(it.id) <= lowOf(it));
-  const lastP = shopProfitPeriods().filter(p => p.pay <= TODAY && p.ll).pop();
-  const SPd = savePeriod(), inP = d => d >= SPd.ps && d <= SPd.pe;
+  const SPd = shopPer(), inP = d => d >= SPd.ps && d <= SPd.pe;
   const profitP = sum(paid.filter(s => inP(s.date)), s => toLL(saleProfit(s), s.cur));
   const owesLL = sum(owes, o => o.ll);
   const monthSales = sh.sales.filter(s => s.date.slice(0, 7) === YM);
@@ -1713,7 +1787,7 @@ function pageShop() {
   const owesRows = owes.map(o => `<div class="ci ${o.days > 3 ? 'late' : ''}">
       <div class="avatar xs" style="background:${o.days > 3 ? 'var(--red)' : '#F5A524'}">${esc(o.who[0].toUpperCase())}</div>
       <div class="t"><b>${esc(o.who)} <small class="${o.days > 3 ? 'neg' : 'muted'}">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}${o.days > 3 ? ' late' : ''}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
-      <div class="amt">${fLL(o.ll)}</div>
+      <div class="amt">${fLL(o.ll)}${o.paidPart ? `<small class="muted" style="display:block;font-weight:500">paid ${fLL(o.paidPart)}</small>` : ''}</div>
       <button class="btn lime sm" data-act="shop-paid" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button>
     </div>`).join('');
   const hist = [
@@ -1740,19 +1814,19 @@ function pageShop() {
       <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${(() => { const G = stockGoal(); return G && !G.doneOn ? 'Your 🟡 profit stays in the shop until it reaches the <b>' + fUSD(G.target) + '</b> goal below — you move it yourself.' : 'On ' + fmtDay(addDays(SPd.pe, 1)) + ' the 🟡 profit of these 2 weeks is added to your <b>Cash</b>.'; })()}${lastP ? ` Last profit: ${fLL(lastP.ll)} on ${fmtDay(lastP.pay)}.` : ''} Stock now (what you paid): ${fLL(stockLL)}.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. Your 🟡 profit stays in the shop: at the end of every ${S.settings.shopPlan?.weeks || 4} weeks you choose where it goes. Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   ${drawerCard()}
-  ${goalCard()}
+  ${shopGoalCard()}
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
     <div style="display:grid;gap:18px">
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
         ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>
-      <section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
+      <section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
         ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>
       <section class="card"><div class="chead"><div class="ibox" style="color:#F76B15">🏆</div><h3>Best sellers ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</h3></div>
-        ${(() => { const b = shopBest(SPd.ps, SPd.pe); return b.length ? bestRows(b) : emptyBox('bag', 'Nothing sold in these 2 weeks yet'); })()}</section>
+        ${(() => { const b = shopBest(SPd.ps, SPd.pe); return b.length ? bestRows(b) : emptyBox('bag', 'Nothing sold in this period yet'); })()}</section>
       <section class="card"><div class="chead"><div class="ibox">${ic('receipt')}</div><h3>Shop history</h3></div>
         ${histRows || emptyBox('receipt', 'Nothing sold or bought yet')}</section>
     </div>
@@ -1768,7 +1842,8 @@ function pageWeeks() {
     <section class="card kpi"><div class="lbl">Saved in Neo</div><div class="v">${fUSD(t.neoUSD)}</div><div class="muted sm">${S.pots.map(p => esc(p.name)).join(' · ')}</div></section>
     <section class="card kpi"><div class="lbl">Whish + Cash</div><div class="v">${money(t.total - t.neoUSD * rate())}</div><div class="muted sm">money for spending</div></section>
   </div>
-  ${summaryBlock()}`;
+  ${summaryBlock()}
+  ${shopPerCard()}`;
 }
 
 function weekRow(w) {
@@ -1837,7 +1912,7 @@ function pageSettings() {
 }
 
 function pageShopDays() {
-  const sh = SHOP(), SPd = savePeriod();
+  const sh = SHOP(), SPd = shopPer();
   const days = {};
   for (const x of sh.sales) (days[x.date] ||= { sales: [], buys: [] }).sales.push(x);
   for (const b of sh.buys) if (b.acct === 'shop') (days[b.date] ||= { sales: [], buys: [] }).buys.push(b);
@@ -1893,7 +1968,7 @@ function pageShopDays() {
   </section>
   <div class="spend-grid">
     <section class="card sticky"><div class="chead"><div class="ibox" style="color:#F76B15">🏆</div><h3>Best sellers ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</h3></div>
-      ${(() => { const b = shopBest(SPd.ps, SPd.pe); return b.length ? bestRows(b) : emptyBox('bag', 'Nothing sold in these 2 weeks yet'); })()}</section>
+      ${(() => { const b = shopBest(SPd.ps, SPd.pe); return b.length ? bestRows(b) : emptyBox('bag', 'Nothing sold in this period yet'); })()}</section>
     <div>${cards || emptyBox('calendar', 'No sales yet')}</div>
   </div>`;
 }
@@ -2268,6 +2343,14 @@ document.addEventListener('click', e => {
       const f = a.closest('form'), i = f && f['q_' + d.id]; if (!i) return;
       i.value = Math.max(0, Math.floor(+i.value || 0) + +d.d); sellCart(f); break;
     }
+    case 'fricount-undo': {
+      ask('Undo this week\'s count?', 'The small spending / extra money it saved is removed.', 'Undo', () => {
+        const C = (S.settings.counts || {})[WS]; const ids = new Set((C?.made || []).map(m => m.id));
+        S.expenses = S.expenses.filter(x => !ids.has(x.id)); S.incomes = S.incomes.filter(x => !ids.has(x.id));
+        delete S.settings.counts[WS]; EV = null; save(); toast('Undone'); render();
+      });
+      break;
+    }
     case 'mama-paid': {
       const I = mamaInfo(); if (!I) return;
       openModal(`Did ${esc(I.M.name)} pay you?`, `<form data-form="mamapaid" class="sform" autocomplete="off">
@@ -2279,6 +2362,20 @@ document.addEventListener('click', e => {
     case 'mama-undo': {
       const I = mamaInfo(); if (!I?.last) return;
       ask('Undo the last payment?', `${fLL(+I.last.amount)} on ${fmtDay(I.last.date)} comes out of your Cash and goes back on ${esc(I.M.name)}.`, 'Undo', () => { I.M.pays = I.M.pays.filter(p => p !== I.last); EV = null; save(); toast('Undone'); render(); });
+      break;
+    }
+    case 'shopmove': {
+      const p = perInfo(d.ps); if (!p || !p.ended) return;
+      const inp = (k, lbl) => `<div><label class="lbl">${lbl} (L.L)</label><input name="${k}" type="number" min="0" step="any" placeholder="0" data-mv></div>`;
+      openModal(`Profit ${fmtDM(p.ps)} – ${fmtDM(p.pe)}`, `<form data-form="shopmove" data-ps="${p.ps}" data-total="${p.ll}" class="sform" autocomplete="off">
+        <p class="muted" style="margin-top:0">Profit: <b style="color:var(--ink)">${fLL(p.ll)}</b> (${fUSD(Math.floor(p.usd * 100) / 100)} · ${Math.round(p.pct * 100)}% of ${fUSD(p.goal)}). Where does it go? Write the part for Whish or Neo — the rest goes to Cash.</p>
+        <div class="two">${inp('whish', 'Whish')}${inp('general', 'Neo · General savings')}${inp('clients', 'Neo · Client payments')}</div>
+        <p class="sm" style="margin:12px 0 0">💵 To Cash: <b id="mvCash">${fLL(p.ll)}</b></p>
+        <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn lime">${ic('check', 16)} Move it</button></div></form>`);
+      break;
+    }
+    case 'shopmove-undo': {
+      ask('Undo this move?', 'The profit goes back to waiting in the shop, and comes out of where you moved it.', 'Undo', () => { delete S.settings.shopPlan.moves[d.ps]; EV = null; save(); toast('Undone'); render(); });
       break;
     }
     case 'split-done': {
@@ -2293,7 +2390,7 @@ document.addEventListener('click', e => {
     }
     case 'goal-move': {
       const G = stockGoal(); if (!G || !G.reached) return;
-      ask(`Did you move ${fUSD(G.target)} to Neo?`, `${fUSD(+G.clients)} → Neo · Client payments (Fatima) and ${fUSD(G.target - G.clients)} → Neo · General savings. It comes from the shop profit, not from your Cash.`, 'Yes, I moved it', () => {
+      ask(`Did you move ${fUSD(G.target)} to Neo?`, `${goalSplit(G)[0].toUpperCase() + goalSplit(G).slice(1)}. It comes from the shop profit, not from your Cash.`, 'Yes, I moved it', () => {
         S.settings.stockGoal.doneOn = TODAY; EV = null; save(); toast('Stock money is back in Neo ✓'); render();
       });
       break;
@@ -2306,16 +2403,26 @@ document.addEventListener('click', e => {
     case 'shop-paid': {
       const o = shopOwes().find(x => x.who === d.who); if (!o) return;
       const curs = [...new Set(o.list.map(s => s.cur))];
-      const tot = curs.map(c => native(sum(o.list.filter(s => s.cur === c), s => +s.total), c)).join(' + ');
+      const tot = curs.map(c => native(sum(o.list.filter(s => s.cur === c), s => owedOf(s)), c)).join(' + ');
       openModal(`Did ${esc(o.who)} pay you?`, `<p class="muted" style="margin-top:0"><b style="color:var(--ink)">${esc(o.who)}</b> owes you <b style="color:var(--ink)">${tot}</b> for ${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')}`).join(', ')}.</p>
-        <p class="muted sm" style="margin:0 0 8px">It is already counted in 🟢 and 🟡. You paid it from your Cash, so the money comes back to you. How did they pay?</p>
+        <label class="lbl">How much did they give you? (L.L)</label><input id="paidAmt" type="number" min="0" step="any" value="${Math.round(o.ll)}">
+        <p class="muted sm" style="margin:6px 0 8px">Gave less? Write it — the rest stays on them. It is already counted in 🟢 and 🟡. You paid it from your Cash, so the money comes back to you. How did they pay?</p>
         <div class="formbtns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="shop-paid-ok" data-to="whish" data-who="${esc(o.who)}">${ic('phone', 16)} Whish</button><button class="btn lime" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('cash', 16)} Cash</button></div>`);
       break;
     }
     case 'shop-paid-ok': {
       const to = d.to === 'whish' ? 'whish' : 'cash';
-      for (const x of SHOP().sales) if (!x.paidOn && x.who === d.who) { x.paidOn = TODAY; x.paidTs = Date.now(); x.acct = x.acct || 'cash'; if (x.cover) x.back = to; }
-      EV = null; save(); closeModal(); toast(`${d.who} paid ✓ · back to your ${to === 'whish' ? 'Whish' : 'Cash'}`); render(); break;
+      const o = shopOwes().find(x => x.who === d.who); if (!o) { closeModal(); return; }
+      let amt = Math.round(+($('#paidAmt')?.value ?? o.ll) || 0); if (!(amt > 0)) return toast('Write how much they gave');
+      if (amt > Math.round(o.ll)) return toast('That is more than they owe (' + fLL(o.ll) + ')');
+      const full = amt >= Math.round(o.ll);
+      for (const x of o.list.slice().sort((p, q) => p.date.localeCompare(q.date) || (p.ts || 0) - (q.ts || 0))) {
+        if (amt <= 0) break;
+        const rest = toLL(owedOf(x), x.cur);
+        if (amt >= rest - 0.5) { x.paidOn = TODAY; x.paidTs = Date.now(); x.acct = x.acct || 'cash'; if (x.cover) x.back = to; amt -= rest; }
+        else { (x.parts ||= []).push({ date: TODAY, amount: x.cur === 'LL' ? amt : Math.round(amt / rate() * 100) / 100, to: x.cover ? to : null, ts: Date.now() }); amt = 0; }
+      }
+      EV = null; save(); closeModal(); toast(full ? `${d.who} paid ✓ · back to your ${to === 'whish' ? 'Whish' : 'Cash'}` : `${d.who} paid a part ✓ · still owes ${fLL(shopOwes().find(x => x.who === d.who)?.ll || 0)}`); render(); break;
     }
     case 'shop-del': {
       const sh = SHOP(), coll = d.kind === 'sale' ? 'sales' : 'buys';
@@ -2595,6 +2702,26 @@ document.addEventListener('submit', e => {
       (S.exchanges ||= []).push({ id: uid(), date: v.date || TODAY, acct: f.dataset.acct || 'cash', cur: v.cur, amount: num('amount'), got: num('got'), note: (v.note || '').trim(), ts: Date.now() });
       save(); closeModal(); toast(`Changed ${native(num('amount'), v.cur)} → ${native(num('got'), v.cur === 'LL' ? 'USD' : 'LL')}`); render(); break;
     }
+    case 'shopmove': {
+      const tot = +f.dataset.total || 0, pick = k => Math.max(0, Math.round(+v[k] || 0));
+      const m = { whish: pick('whish'), general: pick('general'), clients: pick('clients') };
+      const rest = tot - m.whish - m.general - m.clients; if (rest < 0) return toast('That is more than the profit');
+      S.settings.shopPlan.moves[f.dataset.ps] = { ...m, cash: rest, date: TODAY, ts: Date.now() };
+      EV = null; save(); closeModal(); toast('Profit moved ✓'); render(); break;
+    }
+    case 'fricount': {
+      const b = balances(), made = [];
+      for (const [key, acct, cur] of [['cash:LL', 'cash', 'LL'], ['cash:USD', 'cash', 'USD'], ['whish:USD', 'whish', 'USD']]) {
+        const raw = v['c_' + key]; if (raw === '' || raw == null) continue;
+        const delta = Math.round((+raw - (b[key] || 0)) * 100) / 100; if (!isFinite(delta) || !delta) continue;
+        const item = { id: uid(), date: TODAY, amount: Math.abs(delta), cur, acct, ts: Date.now() };
+        if (delta < 0) S.expenses.push({ ...item, cat: 'other', note: 'Small spending (not written)', fricount: WS });
+        else S.incomes.push({ ...item, type: 'other', what: 'Extra money (not written)', keep: true, fricount: WS });
+        made.push({ id: item.id, acct, cur, delta });
+      }
+      (S.settings.counts ||= {})[WS] = { date: TODAY, made };
+      EV = null; save(); toast('Counted ✓ — the site matches your money'); render(); break;
+    }
     case 'mamapaid': {
       const amt = Math.round(num('amount') || 0); if (!(amt > 0)) return toast('Write how much she gave');
       const M = S.settings.mama; (M.pays ||= []).push({ id: uid(), date: TODAY, amount: amt, ts: Date.now() });
@@ -2865,7 +2992,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
