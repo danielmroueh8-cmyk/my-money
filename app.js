@@ -1050,12 +1050,12 @@ function savingCard(b) {
   const A = S.settings.aside; if (!A) return S.pots.map(p => potCard(p, b)).join('');
   const box = asideUSD(), amt = +A.amount || 25, times = +A.times || 7;
   const ord = Object.keys(A.caps || {}), neo = S.pots.slice().sort((x, y) => (ord.indexOf(x.id) + 99) % 99 - (ord.indexOf(y.id) + 99) % 99).map(p => `<div class="row between sm" style="margin-top:6px"><span class="muted">Neo · ${esc(p.name)}</span><b>${fUSD(b['neo.' + p.id + ':USD'] || 0)}</b></div>`).join('');
-  const boxRow = `<div class="dday" style="margin-top:12px"><div class="dtop"><b>💵 Aside for Neo</b><b>${fUSD(box)}</b></div><p class="muted sm" style="margin:0 0 ${box > 0 ? 10 : 0}px">Not in your drawer. ${box > 0 ? 'When you go to Neo, press the button: General first (' + fUSD(+A.caps.general) + '), then Fatima, then Bilal.' : 'Empty.'}</p>${box > 0 ? `<button class="btn lime wide" data-act="aside-dep">${ic('check', 16)} I put ${fUSD(box)} in Neo</button>` : ''}</div>`;
+  const boxRow = `<div class="dday" style="margin-top:12px"><div class="dtop"><b>💵 Aside for Neo</b><b>${fUSD(box)}</b></div><p class="muted sm" style="margin:0 0 ${box > 0 ? 10 : 0}px">Not in the drawer.</p>${box > 0 ? `<button class="btn lime wide" data-act="aside-dep">${ic('check', 16)} I put ${fUSD(box)} in Neo</button>` : ''}</div>`;
   const hist = [...(A.takes || []).map(a => ({ d: a.date, ts: a.ts || 0, t: `${fmtDay(a.date)} · took ${fUSD(+a.usd)} aside (${mixTxt(a)})`, id: a.id, k: 'take' })), ...(A.deps || []).map(d => ({ d: d.date, ts: d.ts || 0, t: `${fmtDay(d.date)} · ${fUSD(+d.usd)} → Neo (${Object.entries(d.parts).map(([k, v]) => fUSD(v) + ' ' + (acctOf('neo.' + k)?.short || k)).join(', ')})`, id: d.id, k: 'dep' }))]
-    .sort((x, y) => y.d.localeCompare(x.d) || y.ts - x.ts).slice(0, 4).map(h => `<div class="row between sm" style="margin-top:6px"><span class="muted">${h.t}</span><button class="link sm" data-act="aside-undo" data-k="${h.k}" data-id="${h.id}">Undo</button></div>`).join('');
+    .sort((x, y) => y.d.localeCompare(x.d) || y.ts - x.ts).slice(0, 1).map(h => `<div class="sm" style="margin-top:8px;text-align:right"><button class="link sm" data-act="aside-undo" data-k="${h.k}" data-id="${h.id}">Undo last</button></div>`).join('');
   const head = `<div class="chead"><div class="ibox">${ic('piggy')}</div><h3>Neo saving · ${fUSD(amt)} every ${A.every} days</h3>`;
   if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">from ${fmtDM(A.from)}</span></div>
-    <p class="muted sm" style="margin:0">Starts <b style="color:var(--ink)">${fmtDay(A.from)}</b>: take ${fUSD(amt)} out of the drawer every ${A.every} days → ${times} times = <b>${fUSD(amt * times)}</b> in ${A.every * times} days.</p>${boxRow}<div class="mt8">${neo}</div>${hist}</section>`;
+    <p class="muted sm" style="margin:0">Starts <b style="color:var(--ink)">${fmtDay(A.from)}</b>: take ${fUSD(amt)} out of the drawer every ${A.every} days → ${times} times = <b>${fUSD(amt * times)}</b> in ${A.every * times} days.</p>${boxRow}${hist}</section>`;
   const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = Math.min(times, C.slot + 1);
   const pct = took / times, nextDay = addDays(C.cs, (C.slot + 1) * A.every);
   const status = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
@@ -1065,7 +1065,7 @@ function savingCard(b) {
     <div class="bar"><i style="width:${pct * 100}%;background:#1F4A17"></i></div>
     <div class="sm mt8">${status}</div>
     ${took < times ? `<button class="btn ${took < due ? 'lime' : ''} wide" style="margin-top:12px" data-act="aside-take">${ic('plus', 16)} I took ${fUSD(amt)} aside</button>` : ''}
-    ${boxRow}<div class="mt8">${neo}</div>${hist}</section>`;
+    ${boxRow}${hist}</section>`;
 }
 // the user (29 Dec): December's $175 for Neo waits in a jar (not in the drawer), in dollars
 const jarUSD = () => { const J = S.settings.jar; return !J || J.movedOn ? 0 : Math.round((+J.start + sum(J.adds || [], a => +a.usd)) * 100) / 100; };
