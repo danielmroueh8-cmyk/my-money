@@ -476,6 +476,17 @@ function migrate(s) {
       st.spendLimit = st.spendLimit || { weekly: 712500, from: '2027-01-01' };
       s.m40 = true;
     }
+    if (!s.m41) {
+      // the user (29 Dec): Neo has 3 parts (General $125, Fatima $25, Bilal $25 every 4 weeks); no more Whish saving;
+      // December's $175 is in a jar (9,000,000 = $100 already), moved to Neo by hand when it is full
+      const st = s.settings;
+      const cl = (s.pots || []).find(p => p.id === 'clients'); if (cl) { cl.name = 'Fatima payments'; cl.weekly = 25 / 4; }
+      if (!s.pots.find(p => p.id === 'bilal')) s.pots.push({ id: 'bilal', name: 'Bilal payments', kind: 'weekly', weekly: 25 / 4, target: 0, color: '#A970FF', icon: 'users' });
+      s.start = { ...(s.start || {}), 'neo.bilal:USD': (s.start || {})['neo.bilal:USD'] || 0 };
+      st.whishPlan = null;
+      st.jar = st.jar || { name: 'December saving', goal: 175, start: 100, by: '2026-12-31', adds: [], movedOn: null, split: { general: 125, clients: 25, bilal: 25 } };
+      s.m41 = true;
+    }
     return s;
   }
   if (s.v !== 1) return null;
@@ -658,6 +669,9 @@ function events() {
       add({ date: x.paidOn, type: 'shopback', title: `${who} paid you back`, sub: `${fmtDay(x.paidOn)} · ${x.qty}× ${nm} · ${acctOf(to)?.short || ''}`, amount: owedOf(x), cur: x.cur, sign: 1, ts: x.paidTs || 0, acct: to }, backEff(to, x.cur, owedOf(x)));
     }
   }
+  const J = S.settings.jar;
+  for (const a of J?.adds || []) if (a.date <= TODAY) add({ date: a.date, type: 'jar', title: `${acctOf(a.from)?.short || '?'} → ${J.name} jar`, sub: `${fmtDay(a.date)} · ${fUSD(+a.usd)}`, amount: +a.amt, cur: a.cur, sign: -1, id: a.id, ts: a.ts || 0, acct: a.from }, eff(a.from, a.cur, -a.amt));
+  if (J?.movedOn && J.movedOn <= TODAY) for (const [k, v] of Object.entries(J.split || {})) if (+v > 0 && acctOf('neo.' + k)) add({ date: J.movedOn, type: 'jarmove', title: `${J.name} jar → Neo · ${acctOf('neo.' + k).short}`, sub: fmtDay(J.movedOn), amount: +v, cur: 'USD', sign: 1, ts: J.movedTs || 0, acct: 'neo.' + k }, eff('neo.' + k, 'USD', +v));
   const M = S.settings.mama;
   for (const p of M?.pays || []) if (p.date <= TODAY) add({ date: p.date, type: 'mama', title: `${M.name} paid you`, sub: `${fmtDay(p.date)} · ${M.name}'s ${fLL(+M.daily)} a day · Cash`, amount: +p.amount, cur: 'LL', sign: 1, ts: p.ts || 0, acct: 'cash' }, eff('cash', 'LL', +p.amount));
   const SPL = S.settings.shopPlan;
@@ -685,7 +699,7 @@ function events() {
     add({ date: x.date, type: 'exchange', title: /^whish/.test(x.plan || '') ? 'Whish saving ($ → L.L wallet)' : x.cur === 'LL' ? 'Changed L.L → $' : 'Changed $ → L.L', sub: `${fmtDay(x.date)} · ${(x.acct || 'cash') === 'whish' ? 'Whish' : 'Cash'}${x.note ? ' · ' + x.note : ''}`, amount: +x.amount, cur: x.cur, got: +x.got, toCur, sign: 0, id: x.id, ts: x.ts || 0, acct: x.acct || 'cash' },
       [{ k: `${x.acct || 'cash'}:${x.cur}`, v: -x.amount }, { k: `${x.acct || 'cash'}:${toCur}`, v: +x.got }]);
   }
-  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, shopsale: 0, shopsplit: 0, mama: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
+  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, shopsale: 0, shopsplit: 0, jar: 0, jarmove: 0, mama: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
   ev.sort((a, b) => b.date.localeCompare(a.date) || order[a.type] - order[b.type] || (b.ts || 0) - (a.ts || 0));
   ev.forEach(e => { e.ll = e.type === 'transfer' ? -toLL(e.fee, e.cur) : e.type === 'exchange' ? 0 : toLL(e.amount, e.cur) * e.sign; });
   return (EV = ev);
@@ -700,7 +714,7 @@ const acctLL = (b, key) => (acctOf(key)?.curs || []).reduce((a, c) => a + toLL(b
 function totals() {
   const b = balances();
   const all = accts();
-  const total = sum(all, a => acctLL(b, a.key));
+  const total = sum(all, a => acctLL(b, a.key)) + jarUSD() * rate();   // the jar is real money too (waiting for Neo)
   const neoUSD = sum(all.filter(a => a.pot), a => b[`${a.key}:USD`] || 0);
   return { b, total, neoUSD, whish: b['whish:USD'] || 0, whishLL: b['whish:LL'] || 0, cashLL: b['cash:LL'] || 0, cashUSD: b['cash:USD'] || 0 };
 }
@@ -741,7 +755,7 @@ function clientNeeds() {
 }
 // money put into a savings part between two dates
 // (Bilal's loan is not counted here: it comes on top of what you save each week)
-const potIn = (p, from, to) => sum(events().filter(e => e.date >= from && e.date <= to && e.type !== 'loan'), e => sum(e.fx.filter(f => f.k === `neo.${p.id}:USD` && f.v > 0), f => f.v));
+const potIn = (p, from, to) => sum(events().filter(e => e.date >= from && e.date <= to && e.type !== 'loan' && e.type !== 'jarmove'), e => sum(e.fx.filter(f => f.k === `neo.${p.id}:USD` && f.v > 0), f => f.v));
 // money goes to Neo once every N weeks (settings.savePeriodWeeks, 2 since 7 Dec)
 function savePeriod() {
   const n = Math.max(1, +S.settings.savePeriodWeeks || 1);
@@ -1000,6 +1014,22 @@ function leftoverBanner() {
   </div>`;
 }
 
+// the user (29 Dec): December's $175 for Neo waits in a jar (not in the drawer), in dollars
+const jarUSD = () => { const J = S.settings.jar; return !J || J.movedOn ? 0 : Math.round((+J.start + sum(J.adds || [], a => +a.usd)) * 100) / 100; };
+const jarSplitTxt = J => Object.entries(J.split || {}).filter(([k, v]) => +v > 0).map(([k, v]) => fUSD(+v) + ' ' + (acctOf('neo.' + k)?.short || k)).join(' · ');
+function jarCard() {
+  const J = S.settings.jar; if (!J) return '';
+  if (J.movedOn) return `<section class="card"><div class="chead"><div class="ibox">🫙</div><h3>${esc(J.name)} · ${fUSD(J.goal)}</h3><span class="pill pos">Done ✓</span></div><p class="muted sm" style="margin:0">On ${fmtDay(J.movedOn)} you moved ${fUSD(J.goal)} to Neo (${jarSplitTxt(J)}). <button class="link sm" data-act="jar-undo">Undo</button></p></section>`;
+  const have = jarUSD(), left = Math.max(0, Math.round((J.goal - have) * 100) / 100), pct = Math.min(1, have / J.goal), full = left <= 0.004;
+  const rows = (J.adds || []).slice(-5).reverse().map(a => `<div class="row between sm" style="margin-top:6px"><span class="muted">${fmtDay(a.date)} · from ${acctOf(a.from)?.short || '?'} (${native(+a.amt, a.cur)})</span><span class="row gap6"><b>+${fUSD(+a.usd)}</b><button class="link sm" data-act="jar-del" data-id="${a.id}">Undo</button></span></div>`).join('');
+  return `<section class="card jarcard"><div class="chead"><div class="ibox">🫙</div><h3>${esc(J.name)} jar</h3><span class="pill ${full ? 'pos' : ''}">${Math.floor(pct * 100)}%</span></div>
+    <div class="row between"><div class="bigfrac">${fUSD(have)}<span> / ${fUSD(J.goal)}</span></div><span class="muted sm">${full ? 'Full 🎉' : fUSD(left) + ' left'}</span></div>
+    <div class="bar"><i style="width:${pct * 100}%;background:#1F4A17"></i></div>
+    <p class="muted sm" style="margin:8px 0 0">Money waiting to go to Neo — <b>not</b> in your drawer.${J.by && !full ? ' Try to fill it by ' + fmtDay(J.by) + '.' : ''} Then: ${jarSplitTxt(J)}.</p>
+    <div>${rows}<div class="row between sm" style="margin-top:6px"><span class="muted">Put aside before</span><b>${fUSD(+J.start)}</b></div></div>
+    ${full ? `<button class="btn lime wide" style="margin-top:12px" data-act="jar-move">${ic('check', 16)} I moved ${fUSD(J.goal)} to Neo</button>` : `<button class="btn wide" style="margin-top:12px" data-act="jar-add">${ic('plus', 16)} I put money in the jar</button>`}
+  </section>`;
+}
 // the user (29 Dec): spend at most 712,500 a week (Fri – Thu) + the 🟡 shop profit of that week
 function limitCard() {
   const L = S.settings.spendLimit; if (!L || !(+L.weekly > 0)) return '';
@@ -1089,6 +1119,7 @@ function pageOverview() {
     ${fridayCard()}
     ${mamaCard()}
     ${owedCard()}
+    ${jarCard()}
     ${S.pots.map(p => potCard(p, t.b)).join('')}
     ${whishCard()}
   </div>`;
@@ -1100,6 +1131,7 @@ function txIcon(e) {
   if (e.type === 'income') return box(INC[e.inc]?.icon || 'plus', INC[e.inc]?.color);
   if (e.type === 'client' || e.type === 'lend') return `<div class="avatar xs" style="background:${e.color}">${esc(e.who[0])}</div>`;
   if (e.type === 'loan') return box('hand', 'var(--orange)');
+  if (e.type === 'jar' || e.type === 'jarmove') return box('piggy', '#1F4A17');
   if (e.type === 'transfer') return box('swap', 'var(--dark)');
   if (e.type === 'exchange') return box('swap', '#2BB5A0');
   if (e.type === 'adjust') return box('edit', '#666');
@@ -1344,6 +1376,7 @@ function pageAccounts() {
     </div>
     <div class="grid3">
       ${owedCard(true)}
+      ${jarCard()}
       ${S.pots.map(p => potCard(p, t.b)).join('')}
     ${whishCard()}
       <section class="card span3">
@@ -2395,6 +2428,36 @@ document.addEventListener('click', e => {
       });
       break;
     }
+    case 'jar-add': {
+      const J = S.settings.jar; if (!J) return;
+      const left = Math.max(0, Math.round((J.goal - jarUSD()) * 100) / 100);
+      openModal('Put money in the jar', `<form data-form="jaradd" class="sform" autocomplete="off">
+        <p class="muted" style="margin-top:0">${esc(J.name)} jar: <b style="color:var(--ink)">${fUSD(jarUSD())} / ${fUSD(J.goal)}</b> · ${fUSD(left)} left.</p>
+        <label class="lbl">How much ($)?</label><input name="usd" type="number" min="0" step="any" value="${left}" required>
+        <label class="lbl">From</label>
+        <div class="achips">
+          <label class="achip"><input type="radio" name="from" value="cash" checked><span><i class="pdot" style="background:#2BB5A0"></i>Drawer (Cash)</span></label>
+          <label class="achip"><input type="radio" name="from" value="whish"><span><i class="pdot" style="background:#A970FF"></i>Whish</span></label>
+        </div>
+        <div class="hint">Takes dollars first. If there are not enough dollars, it takes L.L: drawer ${fLL(rate())} = $1, Whish ${fLL(whishRate())} = $1.</div>
+        <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn lime">${ic('plus', 16)} Put in the jar</button></div></form>`);
+      break;
+    }
+    case 'jar-del': {
+      const J = S.settings.jar; const a = (J?.adds || []).find(x => x.id === d.id); if (!a) return;
+      ask('Undo this?', `${fUSD(+a.usd)} comes out of the jar and goes back to ${acctOf(a.from)?.short || ''} (${native(+a.amt, a.cur)}).`, 'Undo', () => { J.adds = J.adds.filter(x => x !== a); EV = null; save(); toast('Undone'); render(); });
+      break;
+    }
+    case 'jar-move': {
+      const J = S.settings.jar; if (!J || jarUSD() < J.goal - 0.004) return;
+      ask(`Move ${fUSD(J.goal)} to Neo?`, `${jarSplitTxt(J)}. The jar is done.`, 'Yes, I moved it', () => { J.movedOn = TODAY; J.movedTs = Date.now(); EV = null; save(); toast('Moved to Neo ✓'); render(); });
+      break;
+    }
+    case 'jar-undo': {
+      const J = S.settings.jar; if (!J) return;
+      ask('Undo the move?', 'The money comes out of Neo and goes back in the jar.', 'Undo', () => { J.movedOn = null; EV = null; save(); toast('Undone'); render(); });
+      break;
+    }
     case 'mama-paid': {
       const I = mamaInfo(); if (!I) return;
       openModal(`Did ${esc(I.M.name)} pay you?`, `<form data-form="mamapaid" class="sform" autocomplete="off">
@@ -2766,6 +2829,17 @@ document.addEventListener('submit', e => {
       (S.settings.counts ||= {})[WS] = { date: TODAY, made };
       EV = null; save(); toast('Counted ✓ — the site matches your money'); render(); break;
     }
+    case 'jaradd': {
+      const J = S.settings.jar; if (!J) return;
+      const usd = Math.round(num('usd') * 100) / 100; if (!(usd > 0)) return toast('Write how much');
+      const left = Math.max(0, Math.round((J.goal - jarUSD()) * 100) / 100);
+      if (usd > left + 0.004) return toast('Only ' + fUSD(left) + ' left in the jar');
+      const from = v.from === 'whish' ? 'whish' : 'cash', b = balances();
+      const useUSD = (b[from + ':USD'] || 0) >= usd - 0.004;
+      const cur = useUSD ? 'USD' : 'LL', amt = useUSD ? usd : Math.round(usd * (from === 'whish' ? whishRate() : rate()));
+      (J.adds ||= []).push({ id: uid(), date: TODAY, usd, from, cur, amt, ts: Date.now() });
+      EV = null; save(); closeModal(); toast(`+${fUSD(usd)} in the jar · ${native(amt, cur)} from ${from === 'whish' ? 'Whish' : 'Cash'}`); render(); break;
+    }
     case 'mamapaid': {
       const amt = Math.round(num('amount') || 0); if (!(amt > 0)) return toast('Write how much she gave');
       const M = S.settings.mama; (M.pays ||= []).push({ id: uid(), date: TODAY, amount: amt, ts: Date.now() });
@@ -3036,7 +3110,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || !raw.m40 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || !raw.m40 || !raw.m41 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
