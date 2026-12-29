@@ -489,7 +489,7 @@ function migrate(s) {
     }
     if (!s.m42) {
       // the user (29 Dec): save $25 every 4 days (7 times = $175 in 28 days) into an "aside for Neo" box; put it in Neo when they can
-      s.settings.aside = s.settings.aside || { from: '2027-01-01', every: 4, amount: 25, times: 7, caps: { general: 125, clients: 25, bilal: 25 }, takes: [], deps: [] };
+      s.settings.aside = s.settings.aside || { from: '2027-01-01', payAt: 'end', every: 4, amount: 25, times: 7, caps: { general: 125, clients: 25, bilal: 25 }, takes: [], deps: [] };
       s.m42 = true;
     }
     return s;
@@ -1046,10 +1046,13 @@ function asideSplit(usd, date) {
   if (left > 0.004) parts.general = Math.round(((parts.general || 0) + left) * 100) / 100;   // more than $175: the rest goes to General
   return parts;
 }
+// the user (30 Dec): the round is 1 – 28 Jan, and each $25 is moved on the LAST day of its 4 days (4, 8 … 28 Jan)
+const asideOff = () => (S.settings.aside?.payAt === 'end' ? (+S.settings.aside.every || 4) - 1 : 0);
+const asideDay = (cs, i) => addDays(cs, i * (+S.settings.aside.every || 4) + asideOff());
 // the 7 dates of a 28-day round; the ones already done get ✓
 function asideDates(cs, took) {
   const A = S.settings.aside;
-  return Array.from({ length: +A.times || 7 }, (_, i) => { const d = addDays(cs, i * (+A.every || 4)); return i < took ? `<b class="pos">${fmtDM(d)} ✓</b>` : d === TODAY || (i === took && d < TODAY) ? `<b style="color:var(--ink)">${fmtDM(d)}</b>` : fmtDM(d); }).join(' · ');
+  return Array.from({ length: +A.times || 7 }, (_, i) => { const d = asideDay(cs, i); return i < took ? `<b class="pos">${fmtDM(d)} ✓</b>` : d === TODAY || (i === took && d < TODAY) ? `<b style="color:var(--ink)">${fmtDM(d)}</b>` : fmtDM(d); }).join(' · ');
 }
 function savingCard(b) {
   const A = S.settings.aside; if (!A) return S.pots.map(p => potCard(p, b)).join('');
@@ -1059,11 +1062,11 @@ function savingCard(b) {
   const hist = [...(A.takes || []).map(a => ({ d: a.date, ts: a.ts || 0, t: `${fmtDay(a.date)} · took ${fUSD(+a.usd)} aside (${mixTxt(a)})`, id: a.id, k: 'take' })), ...(A.deps || []).map(d => ({ d: d.date, ts: d.ts || 0, t: `${fmtDay(d.date)} · ${fUSD(+d.usd)} → Neo (${Object.entries(d.parts).map(([k, v]) => fUSD(v) + ' ' + (acctOf('neo.' + k)?.short || k)).join(', ')})`, id: d.id, k: 'dep' }))]
     .sort((x, y) => y.d.localeCompare(x.d) || y.ts - x.ts).slice(0, 1).map(h => `<div class="sm" style="margin-top:8px;text-align:right"><button class="link sm" data-act="aside-undo" data-k="${h.k}" data-id="${h.id}">Undo last</button></div>`).join('');
   const head = `<div class="chead"><div class="ibox">${ic('piggy')}</div><h3>Neo saving · ${fUSD(amt)} every ${A.every} days</h3>`;
-  if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">from ${fmtDM(A.from)}</span></div>
+  if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">from ${fmtDM(asideDay(A.from, 0))}</span></div>
     <p class="muted sm" style="margin:0">Move ${fUSD(amt)} on these days → <b>${fUSD(amt * times)}</b>:<br>${asideDates(A.from, 0)}</p>${boxRow}${hist}</section>`;
-  const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = Math.min(times, C.slot + 1);
-  const pct = took / times, nextDay = addDays(C.cs, (C.slot + 1) * A.every);
-  const status = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
+  const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = Math.min(times, Math.floor((daysBetween(C.cs, TODAY) + 1 + (A.every - 1 - asideOff())) / A.every));
+  const pct = took / times, nextDay = asideDay(C.cs, took);
+  const status = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? (took ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `Next: <b style="color:var(--ink)">${fmtDay(nextDay)}</b>`) : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
   return `<section class="card savecard">${head}<span class="pill">${Math.round(pct * 100)}%</span></div>
     <div class="lbl">${fmtDM(C.cs)} – ${fmtDM(C.ce)} · time ${Math.min(times, C.slot + 1)} of ${times}</div>
     <div class="row between"><div class="bigfrac">${fUSD(took * amt)}<span> / ${fUSD(amt * times)}</span></div><span class="muted sm">${took} of ${times} times</span></div>
