@@ -1046,6 +1046,11 @@ function asideSplit(usd, date) {
   if (left > 0.004) parts.general = Math.round(((parts.general || 0) + left) * 100) / 100;   // more than $175: the rest goes to General
   return parts;
 }
+// the 7 dates of a 28-day round; the ones already done get ✓
+function asideDates(cs, took) {
+  const A = S.settings.aside;
+  return Array.from({ length: +A.times || 7 }, (_, i) => { const d = addDays(cs, i * (+A.every || 4)); return i < took ? `<b class="pos">${fmtDM(d)} ✓</b>` : d === TODAY || (i === took && d < TODAY) ? `<b style="color:var(--ink)">${fmtDM(d)}</b>` : fmtDM(d); }).join(' · ');
+}
 function savingCard(b) {
   const A = S.settings.aside; if (!A) return S.pots.map(p => potCard(p, b)).join('');
   const box = asideUSD(), amt = +A.amount || 25, times = +A.times || 7;
@@ -1055,7 +1060,7 @@ function savingCard(b) {
     .sort((x, y) => y.d.localeCompare(x.d) || y.ts - x.ts).slice(0, 1).map(h => `<div class="sm" style="margin-top:8px;text-align:right"><button class="link sm" data-act="aside-undo" data-k="${h.k}" data-id="${h.id}">Undo last</button></div>`).join('');
   const head = `<div class="chead"><div class="ibox">${ic('piggy')}</div><h3>Neo saving · ${fUSD(amt)} every ${A.every} days</h3>`;
   if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">from ${fmtDM(A.from)}</span></div>
-    <p class="muted sm" style="margin:0">Starts <b style="color:var(--ink)">${fmtDay(A.from)}</b>: take ${fUSD(amt)} out of the drawer every ${A.every} days → ${times} times = <b>${fUSD(amt * times)}</b> in ${A.every * times} days.</p>${boxRow}${hist}</section>`;
+    <p class="muted sm" style="margin:0">Move ${fUSD(amt)} on these days → <b>${fUSD(amt * times)}</b>:<br>${asideDates(A.from, 0)}</p>${boxRow}${hist}</section>`;
   const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = Math.min(times, C.slot + 1);
   const pct = took / times, nextDay = addDays(C.cs, (C.slot + 1) * A.every);
   const status = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
@@ -1063,6 +1068,7 @@ function savingCard(b) {
     <div class="lbl">${fmtDM(C.cs)} – ${fmtDM(C.ce)} · time ${Math.min(times, C.slot + 1)} of ${times}</div>
     <div class="row between"><div class="bigfrac">${fUSD(took * amt)}<span> / ${fUSD(amt * times)}</span></div><span class="muted sm">${took} of ${times} times</span></div>
     <div class="bar"><i style="width:${pct * 100}%;background:#1F4A17"></i></div>
+    <div class="sm mt8 muted">${asideDates(C.cs, took)}</div>
     <div class="sm mt8">${status}</div>
     ${took < times ? `<button class="btn ${took < due ? 'lime' : ''} wide" style="margin-top:12px" data-act="aside-take">${ic('plus', 16)} I took ${fUSD(amt)} aside</button>` : ''}
     ${boxRow}${hist}</section>`;
@@ -1072,7 +1078,8 @@ const jarUSD = () => { const J = S.settings.jar; return !J || J.movedOn ? 0 : Ma
 const jarSplitTxt = J => Object.entries(J.split || {}).filter(([k, v]) => +v > 0).map(([k, v]) => fUSD(+v) + ' ' + (acctOf('neo.' + k)?.short || k)).join(' · ');
 function jarCard() {
   const J = S.settings.jar; if (!J) return '';
-  if (J.movedOn) return `<section class="card"><div class="chead"><div class="ibox">🫙</div><h3>${esc(J.name)} · ${fUSD(J.goal)}</h3><span class="pill pos">Done ✓</span></div><p class="muted sm" style="margin:0">On ${fmtDay(J.movedOn)} you moved ${fUSD(J.goal)} to Neo (${jarSplitTxt(J)}). <button class="link sm" data-act="jar-undo">Undo</button></p></section>`;
+  if (J.movedOn) return '';   // the user (30 Dec): one time only — when it is moved to Neo the card is gone
+  if (false) return `<section class="card"><div class="chead"><div class="ibox">🫙</div><h3>${esc(J.name)} · ${fUSD(J.goal)}</h3><span class="pill pos">Done ✓</span></div><p class="muted sm" style="margin:0">On ${fmtDay(J.movedOn)} you moved ${fUSD(J.goal)} to Neo (${jarSplitTxt(J)}). <button class="link sm" data-act="jar-undo">Undo</button></p></section>`;
   const have = jarUSD(), left = Math.max(0, Math.round((J.goal - have) * 100) / 100), pct = Math.min(1, have / J.goal), full = left <= 0.004;
   const rows = (J.adds || []).slice(-5).reverse().map(a => `<div class="row between sm" style="margin-top:6px"><span class="muted">${fmtDay(a.date)} · ${a.cur === 'MIX' ? mixTxt(a) : 'from ' + (acctOf(a.from)?.short || '?') + ' (' + native(+a.amt, a.cur) + ')'}</span><span class="row gap6"><b>+${fUSD(+a.usd)}</b><button class="link sm" data-act="jar-del" data-id="${a.id}">Undo</button></span></div>`).join('');
   return `<section class="card jarcard"><div class="chead"><div class="ibox">🫙</div><h3>${esc(J.name)} jar</h3><span class="pill ${full ? 'pos' : ''}">${Math.floor(pct * 100)}%</span></div>
@@ -1172,7 +1179,6 @@ function pageOverview() {
     ${fridayCard()}
     ${mamaCard()}
     ${owedCard()}
-    ${jarCard()}
     ${savingCard(t.b)}
     ${whishCard()}
   </div>`;
