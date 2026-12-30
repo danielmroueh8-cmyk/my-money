@@ -1177,10 +1177,11 @@ function pageOverview() {
         ${currencySeg()}
         <a class="pill" href="#accounts">${ic('wallet', 15)} Payments</a>
       </div>
-      ${S.settings.hideMoney ? (() => { const A = allowance(), over = A.left < 0; return `<div class="lbl mt">Today you can spend</div>
-      <div class="row gap" style="align-items:flex-end"><div class="big ${over ? 'neg' : ''}">${over ? '-' : ''}${fLL(Math.abs(Math.round(A.left || 0)))}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${fUSD((A.left || 0) / rate())}</span></div>
-      ${A.started ? `<div class="sm" style="opacity:.8;margin-top:4px">${fLL(A.P.perDay)} today${A.profToday ? ` + 🟡 ${fLL(A.profToday)} shop profit` : ''}${A.extraToday ? ` + ${fLL(A.extraToday)} income` : ''} ${A.carried >= 0 ? `+ ${fLL(Math.round(A.carried))} from before` : `− ${fLL(Math.round(-A.carried))} spent too much before`}${A.spentToday ? ` − ${fLL(A.spentToday)} spent today` : ''}</div>` : `<div class="sm">Starts ${fmtDay(A.start)}</div>`}
-      <div class="accts"><a class="acct" href="#accounts"><div class="an"><span class="adot" style="background:#1F4A17">${ic('bank', 14)}</span>Neo</div><b>${fUSD(t.neoUSD)}</b><span class="muted sm">${S.pots.length} savings parts</span></a></div>`; })() : `<div class="lbl mt">Total balance</div>
+      ${S.settings.hideMoney ? (() => { const J = S.settings.jar, jar = jarUSD(), box = asideUSD(), all = t.neoUSD + box + jar; return `<div class="lbl mt">My savings</div>
+      <div class="row gap" style="align-items:flex-end"><div class="big">${fUSD(all)}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${fLL(Math.round(all * rate()))}</span></div>
+      <div class="accts"><a class="acct" href="#accounts"><div class="an"><span class="adot" style="background:#1F4A17">${ic('bank', 14)}</span>Neo</div><b>${fUSD(t.neoUSD)}</b><span class="muted sm">${S.pots.length} savings parts</span></a>
+      <a class="acct" href="#accounts"><div class="an"><span class="adot" style="background:#7CC743">${ic('piggy', 14)}</span>Aside for Neo</div><b>${fUSD(box)}</b><span class="muted sm">not in Neo yet</span></a>
+      ${J && !J.movedOn ? `<a class="acct" href="#accounts"><div class="an"><span class="adot" style="background:#F5A524">🫙</span>December jar</div><b>${fUSD(jar)}</b><span class="muted sm">of ${fUSD(J.goal)}</span></a>` : ''}</div>`; })() : `<div class="lbl mt">Total balance</div>
       <div class="row gap" style="align-items:flex-end"><div class="big">${money(t.total)}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${other(t.total)}</span></div>
       ${acctTiles(t)}`}
       <div class="foot">
