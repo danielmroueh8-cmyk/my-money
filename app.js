@@ -492,6 +492,12 @@ function migrate(s) {
       s.settings.aside = s.settings.aside || { from: '2027-01-01', payAt: 'end', every: 4, amount: 25, times: 7, caps: { general: 125, clients: 25, bilal: 25 }, takes: [], deps: [] };
       s.m42 = true;
     }
+    if (!s.m43) {
+      // the user (30 Dec): Fatima gets $100, Bilal $200 from their Neo part; December jar is $200 ($150 General)
+      for (const p of s.pots || []) { if (p.id === 'clients') Object.assign(p, { who: 'Fatima', target: 100 }); if (p.id === 'bilal') Object.assign(p, { who: 'Bilal', target: 200 }); }
+      const J = s.settings.jar; if (J && !J.movedOn) { J.goal = 200; J.split = { general: 150, clients: 25, bilal: 25 }; }
+      s.m43 = true;
+    }
     return s;
   }
   if (s.v !== 1) return null;
@@ -676,6 +682,7 @@ function events() {
   }
   const J = S.settings.jar;
   for (const a of J?.adds || []) if (a.date <= TODAY) add({ date: a.date, type: 'jar', title: `${acctOf(a.from)?.short || '?'} → ${J.name} jar`, sub: `${fmtDay(a.date)} · ${fUSD(+a.usd)}${a.cur === 'MIX' ? ' · ' + mixTxt(a) : ''}`, amount: a.cur === 'MIX' ? +a.usd : +a.amt, cur: a.cur === 'MIX' ? 'USD' : a.cur, sign: -1, id: a.id, ts: a.ts || 0, acct: a.from }, a.cur === 'MIX' ? mixFx(a) : eff(a.from, a.cur, -a.amt));
+  for (const p of S.settings.payouts || []) if (p.date <= TODAY && acctOf('neo.' + p.pot)) add({ date: p.date, type: 'payout', title: `Gave ${p.who} ${fUSD(+p.usd)}`, sub: `${fmtDay(p.date)} · from Neo · ${acctOf('neo.' + p.pot).short}`, amount: +p.usd, cur: 'USD', sign: -1, id: p.id, ts: p.ts || 0, acct: 'neo.' + p.pot }, eff('neo.' + p.pot, 'USD', -p.usd));
   const AS = S.settings.aside;
   for (const a of AS?.takes || []) if (a.date <= TODAY) add({ date: a.date, type: 'aside', title: 'Drawer → aside for Neo', sub: `${fmtDay(a.date)} · ${fUSD(+a.usd)} · ${mixTxt(a)}`, amount: +a.usd, cur: 'USD', sign: -1, id: a.id, ts: a.ts || 0, acct: a.from }, mixFx(a));
   for (const dp of AS?.deps || []) if (dp.date <= TODAY) for (const [k, v] of Object.entries(dp.parts || {})) if (+v > 0 && acctOf('neo.' + k)) add({ date: dp.date, type: 'asidemove', title: `Aside → Neo · ${acctOf('neo.' + k).short}`, sub: fmtDay(dp.date), amount: +v, cur: 'USD', sign: 1, id: dp.id, ts: dp.ts || 0, acct: 'neo.' + k }, eff('neo.' + k, 'USD', +v));
@@ -707,7 +714,7 @@ function events() {
     add({ date: x.date, type: 'exchange', title: /^whish/.test(x.plan || '') ? 'Whish saving ($ → L.L wallet)' : x.cur === 'LL' ? 'Changed L.L → $' : 'Changed $ → L.L', sub: `${fmtDay(x.date)} · ${(x.acct || 'cash') === 'whish' ? 'Whish' : 'Cash'}${x.note ? ' · ' + x.note : ''}`, amount: +x.amount, cur: x.cur, got: +x.got, toCur, sign: 0, id: x.id, ts: x.ts || 0, acct: x.acct || 'cash' },
       [{ k: `${x.acct || 'cash'}:${x.cur}`, v: -x.amount }, { k: `${x.acct || 'cash'}:${toCur}`, v: +x.got }]);
   }
-  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, shopsale: 0, shopsplit: 0, jar: 0, jarmove: 0, aside: 0, asidemove: 0, mama: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
+  const order = { spend: 0, income: 0, owe: 0, oweback: 0, shopbuy: 0, shopsale: 0, shoplend: 0, shopback: 0, shopsale: 0, shopsplit: 0, jar: 0, jarmove: 0, aside: 0, asidemove: 0, payout: 0, mama: 0, shopprofit: 3, transfer: 0, adjust: 0, exchange: 0, client: 4, loan: 5, lend: 6, daily: 7 };
   ev.sort((a, b) => b.date.localeCompare(a.date) || order[a.type] - order[b.type] || (b.ts || 0) - (a.ts || 0));
   ev.forEach(e => { e.ll = e.type === 'transfer' ? -toLL(e.fee, e.cur) : e.type === 'exchange' ? 0 : toLL(e.amount, e.cur) * e.sign; });
   return (EV = ev);
@@ -795,6 +802,7 @@ function potInfo(p, b) {
 /* =========================================================
    RENDER
    ========================================================= */
+const tabs = () => TABS.filter(([k]) => k !== 'clients' || activeClients().length);   // the user (30 Dec): no clients now → no Clients tab
 const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'Weeks']];
 const UI = { hist: 'all', inout: 'spend' };
 const route = () => { const h = location.hash.slice(1); return PAGES[h] ? h : 'overview'; };
@@ -811,7 +819,7 @@ const NAV_ICONS = { overview: 'home', clients: 'users', accounts: 'bank', inout:
 const NAV_SHORT = { overview: 'Home', clients: 'Clients', accounts: 'Payments', inout: 'In & Out', shop: 'Shop', weeks: 'Weeks' };
 // menu at the bottom of the screen on phones
 function bottomNav(p) {
-  return `<nav class="bottomnav">${TABS.map(([k]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') ? 'on' : ''}"><span class="bi">${ic(NAV_ICONS[k], 21)}</span><span>${NAV_SHORT[k]}</span></a>`).join('')}</nav>`;
+  return `<nav class="bottomnav">${tabs().map(([k]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') ? 'on' : ''}"><span class="bi">${ic(NAV_ICONS[k], 21)}</span><span>${NAV_SHORT[k]}</span></a>`).join('')}</nav>`;
 }
 
 function header(p) {
@@ -826,7 +834,7 @@ function header(p) {
         <div class="sub ${isFri ? 'pay' : ''}">${isFri ? 'Today clients pay (Friday)' : 'Next payday: ' + fmtDay(addDays(TODAY, (5 - toDate(TODAY).getDay() + 7) % 7))}</div>
       </div>
     </div>
-    <nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') || (k === 'overview' && p === 'summary') ? 'on' : ''}"><span class="ti">${ic(NAV_ICONS[k], 19)}</span><span class="tl">${l}</span></a>`).join('')}</nav>
+    <nav class="tabs">${tabs().map(([k, l]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') || (k === 'overview' && p === 'summary') ? 'on' : ''}"><span class="ti">${ic(NAV_ICONS[k], 19)}</span><span class="tl">${l}</span></a>`).join('')}</nav>
     <div class="tright">
       <button class="iconbtn" data-act="checkin" title="Friday check-in">${ic('check')}<span class="ci-label"> Check-in</span> ${todo ? `<span class="dot"></span>` : ''}</button>
       <a class="iconbtn ${p === 'settings' ? 'on' : ''}" href="#settings" title="Settings">${CLOUD.user ? `<span class="cloudok" title="Online sync is on">${ic('cloud', 16)}</span>` : ''}${ic('sliders')}</a>
@@ -1062,19 +1070,38 @@ function savingCard(b) {
   const hist = [...(A.takes || []).map(a => ({ d: a.date, ts: a.ts || 0, t: `${fmtDay(a.date)} · took ${fUSD(+a.usd)} aside (${mixTxt(a)})`, id: a.id, k: 'take' })), ...(A.deps || []).map(d => ({ d: d.date, ts: d.ts || 0, t: `${fmtDay(d.date)} · ${fUSD(+d.usd)} → Neo (${Object.entries(d.parts).map(([k, v]) => fUSD(v) + ' ' + (acctOf('neo.' + k)?.short || k)).join(', ')})`, id: d.id, k: 'dep' }))]
     .sort((x, y) => y.d.localeCompare(x.d) || y.ts - x.ts).slice(0, 1).map(h => `<div class="sm" style="margin-top:8px;text-align:right"><button class="link sm" data-act="aside-undo" data-k="${h.k}" data-id="${h.id}">Undo last</button></div>`).join('');
   const head = `<div class="chead"><div class="ibox">${ic('piggy')}</div><h3>Neo saving · ${fUSD(amt)} every ${A.every} days</h3>`;
-  if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">from ${fmtDM(asideDay(A.from, 0))}</span></div>
-    <p class="muted sm" style="margin:0">Move ${fUSD(amt)} on these days → <b>${fUSD(amt * times)}</b>:<br>${asideDates(A.from, 0)}</p>${boxRow}${hist}</section>`;
+  if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">${fUSD(amt * times)} a month</span></div>
+    <div class="lbl">Next</div><div class="big2" style="margin:0">${fmtDay(asideDay(A.from, 0))}</div>${boxRow}${hist}</section>`;
   const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = Math.min(times, Math.floor((daysBetween(C.cs, TODAY) + 1 + (A.every - 1 - asideOff())) / A.every));
   const pct = took / times, nextDay = asideDay(C.cs, took);
-  const status = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? (took ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `Next: <b style="color:var(--ink)">${fmtDay(nextDay)}</b>`) : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
-  return `<section class="card savecard">${head}<span class="pill">${Math.round(pct * 100)}%</span></div>
-    <div class="lbl">${fmtDM(C.cs)} – ${fmtDM(C.ce)} · time ${Math.min(times, C.slot + 1)} of ${times}</div>
-    <div class="row between"><div class="bigfrac">${fUSD(took * amt)}<span> / ${fUSD(amt * times)}</span></div><span class="muted sm">${took} of ${times} times</span></div>
+  const status0 = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? (took ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `Next: <b style="color:var(--ink)">${fmtDay(nextDay)}</b>`) : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
+  return `<section class="card savecard">${head}<span class="pill">${took} / ${times}</span></div>
+    <div class="row between"><div class="bigfrac">${fUSD(took * amt)}<span> / ${fUSD(amt * times)}</span></div><span class="muted sm">${fmtDM(C.cs)} – ${fmtDM(C.ce)}</span></div>
     <div class="bar"><i style="width:${pct * 100}%;background:#1F4A17"></i></div>
-    <div class="sm mt8 muted">${asideDates(C.cs, took)}</div>
-    <div class="sm mt8">${status}</div>
-    ${took < times ? `<button class="btn ${took < due ? 'lime' : ''} wide" style="margin-top:12px" data-act="aside-take">${ic('plus', 16)} I took ${fUSD(amt)} aside</button>` : ''}
+    ${(() => { const nd = took >= times ? asideDay(addDays(C.ce, 1), 0) : nextDay, late = nd < TODAY;
+      return `<div class="lbl mt8">${late ? 'Late' : nd === TODAY ? 'Today' : 'Next'}</div><div class="big2" style="margin:0;${late ? 'color:var(--red)' : ''}">${fmtDay(nd)}${late ? ' ⚠️' : ''}</div>`; })()}
+    ${took < times ? `<button class="btn ${took < due ? 'lime' : ''} wide" style="margin-top:12px" data-act="aside-take">${ic('check', 16)} I moved ${fUSD(amt)} aside</button>` : ''}
     ${boxRow}${hist}</section>`;
+}
+// the user (30 Dec): what Fatima ($100) and Bilal ($200) get from their Neo part; "I gave it" takes it out of Neo
+function payoutCard(b) {
+  const A = S.settings.aside, J = S.settings.jar, list = S.pots.filter(p => +p.target > 0 && p.who); if (!list.length) return '';
+  const rows = list.map(p => {
+    const have = Math.round((b['neo.' + p.id + ':USD'] || 0) * 100) / 100, tgt = +p.target, ready = have >= tgt - 0.004;
+    let when = '';
+    if (!ready && A) {
+      const per = +(A.caps || {})[p.id] || 0, jarPart = J && !J.movedOn ? +(J.split || {})[p.id] || 0 : 0;
+      const need = Math.max(0, tgt - have - jarPart), n = per ? Math.ceil(need / per - 1e-9) : 0;
+      const C = TODAY < A.from ? asideCycle(A.from) : asideCycle();
+      when = per ? (n ? 'ready about ' + fmtDay(addDays(C.ce, (n - 1) * C.len)) : 'ready when the December jar goes to Neo') : '';
+    }
+    const last = (S.settings.payouts || []).filter(x => x.pot === p.id).slice(-1)[0];
+    return `<div class="dday" style="margin-top:10px"><div class="dtop"><b>${esc(p.who)}</b><b>${fUSD(have)} <span class="muted sm">/ ${fUSD(tgt)}</span></b></div>
+      <div class="bar"><i style="width:${Math.min(1, have / tgt) * 100}%;background:${ready ? '#7CC743' : '#F5A524'}"></i></div>
+      ${ready ? `<button class="btn lime wide" style="margin-top:10px" data-act="payout" data-id="${p.id}">${ic('check', 16)} I gave ${esc(p.who)} ${fUSD(tgt)}</button>` : `<div class="muted sm mt8">${when}</div>`}
+      ${last && last.date === TODAY ? `<div class="sm mt8">✓ You gave ${esc(p.who)} ${fUSD(+last.usd)} today · <button class="link sm" data-act="payout-undo" data-id="${last.id}">Undo</button></div>` : ''}</div>`;
+  }).join('');
+  return `<section class="card"><div class="chead"><div class="ibox">${ic('hand')}</div><h3>Give to clients</h3></div>${rows}</section>`;
 }
 // the user (29 Dec): December's $175 for Neo waits in a jar (not in the drawer), in dollars
 const jarUSD = () => { const J = S.settings.jar; return !J || J.movedOn ? 0 : Math.round((+J.start + sum(J.adds || [], a => +a.usd)) * 100) / 100; };
@@ -1138,7 +1165,16 @@ function pageOverview() {
       </div>
     </section>
 
-    <section class="card limecard">
+    ${!activeClients().length ? `<section class="card limecard">
+      <div class="row between"><span class="pill darkp">THIS WEEK</span><span class="sm" style="color:#3c5a2e">${fmtDM(WS)} – ${fmtDM(WE)}</span></div>
+      <div class="lbl mt">Came in this week</div>
+      <div class="big2">${money(w.inc)}</div>
+      <div class="tiles">
+        <div class="tile"><div class="lbl">Spent this week</div><b>${money(w.spent)}</b></div>
+        <div class="tile"><div class="lbl">Left this week</div><b>${money(w.left)}</b></div>
+      </div>
+    </section>` : ''}
+    <section class="card limecard"${!activeClients().length ? ' hidden' : ''}>
       <div class="row between"><span class="pill darkp">THIS WEEK</span><span class="sm" style="color:#3c5a2e">${fmtDM(WS)} – ${fmtDM(WE)}</span></div>
       <div class="lbl mt">Clients paid this week</div>
       <div class="big2">${money(recvLL)}</div>
@@ -1194,6 +1230,7 @@ function txIcon(e) {
   if (e.type === 'client' || e.type === 'lend') return `<div class="avatar xs" style="background:${e.color}">${esc(e.who[0])}</div>`;
   if (e.type === 'loan') return box('hand', 'var(--orange)');
   if (e.type === 'jar' || e.type === 'jarmove' || e.type === 'aside' || e.type === 'asidemove') return box('piggy', '#1F4A17');
+  if (e.type === 'payout') return box('hand', '#F76B15');
   if (e.type === 'transfer') return box('swap', 'var(--dark)');
   if (e.type === 'exchange') return box('swap', '#2BB5A0');
   if (e.type === 'adjust') return box('edit', '#666');
@@ -1440,6 +1477,7 @@ function pageAccounts() {
       ${owedCard(true)}
       ${jarCard()}
       ${savingCard(t.b)}
+      ${payoutCard(t.b)}
     ${whishCard()}
       <section class="card span3">
         <div class="chead"><div class="ibox">${ic('history')}</div><h3>History</h3>
@@ -2506,6 +2544,18 @@ document.addEventListener('click', e => {
         <div class="formbtns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn lime">${ic('plus', 16)} Put in the jar</button></div></form>`);
       break;
     }
+    case 'payout': {
+      const p = S.pots.find(x => x.id === d.id); if (!p) return;
+      ask(`Did you give ${p.who} ${fUSD(+p.target)}?`, `It comes out of Neo · ${p.name}.`, 'Yes, I gave it', () => {
+        (S.settings.payouts ||= []).push({ id: uid(), date: TODAY, pot: p.id, who: p.who, usd: +p.target, ts: Date.now() }); EV = null; save(); toast(`Gave ${p.who} ${fUSD(+p.target)} ✓`); render();
+      });
+      break;
+    }
+    case 'payout-undo': {
+      const x = (S.settings.payouts || []).find(y => y.id === d.id); if (!x) return;
+      ask('Undo?', `${fUSD(+x.usd)} goes back into Neo.`, 'Undo', () => { S.settings.payouts = S.settings.payouts.filter(y => y !== x); EV = null; save(); toast('Undone'); render(); });
+      break;
+    }
     case 'aside-take': {
       const A = S.settings.aside; if (!A) return;
       const amt = +A.amount || 25, T = takeUSD('cash', amt);
@@ -3204,7 +3254,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || !raw.m40 || !raw.m41 || !raw.m42 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || !raw.m40 || !raw.m41 || !raw.m42 || !raw.m43 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
