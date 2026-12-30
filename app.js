@@ -971,7 +971,23 @@ function plan() {
   const P = planOn(t);
   return next ? { ...P, nextFrom: next.from, nextPerDay: planOn(next.from).perDay } : P;
 }
+// the user (30 Dec): no more counting Cash/Whish. Every day: $0.87 from the daily income + that day's 🟡 shop profit − spending; the rest carries on
+const shopProfitOn = d => sum((S.shop?.sales || []).filter(x => x.paidOn === d && x.cover !== 'me'), x => toLL(saleProfit(x), x.cur));
+function dsAllowance(DS) {
+  const start = DS.from, perDay = Math.round(+DS.usd * rate());
+  if (TODAY < start) return { P: { perDay, fixed: true }, started: false, start, extraEarly: 0 };
+  const days = daysBetween(start, TODAY);
+  const spends = events().filter(e => e.type === 'spend' && e.date >= start);
+  const spentBefore = sum(spends.filter(e => e.date < TODAY), e => -e.ll), spentToday = sum(spends.filter(e => e.date === TODAY), e => -e.ll);
+  const incomes = events().filter(e => e.type === 'income' && !e.keep && e.date >= start);
+  let profBefore = 0; for (let d = start; d < TODAY; d = addDays(d, 1)) profBefore += shopProfitOn(d);
+  const profToday = shopProfitOn(TODAY), incToday = sum(incomes.filter(e => e.date === TODAY), e => e.ll);
+  const carried = days * perDay + profBefore + sum(incomes.filter(e => e.date < TODAY), e => e.ll) - spentBefore;
+  const today = carried + perDay + profToday + incToday;
+  return { P: { perDay, fixed: true }, ds: true, started: true, start, carried, profToday, extraToday: incToday, today, spentToday, left: today - spentToday };
+}
 function allowance() {
+  if (S.settings.dailySpend) return dsAllowance(S.settings.dailySpend);
   const P = plan(), start = S.settings.allowStart || S.settings.saveStart || '2026-11-20';
   if (TODAY < start) return { P, started: false, start, extraEarly: sum(events().filter(e => e.type === 'income' && !e.keep), e => e.ll) };
   let given = 0;   // daily amounts from the start up to yesterday, each day with its own plan
@@ -1161,9 +1177,12 @@ function pageOverview() {
         ${currencySeg()}
         <a class="pill" href="#accounts">${ic('wallet', 15)} Payments</a>
       </div>
-      <div class="lbl mt">Total balance</div>
+      ${S.settings.hideMoney ? (() => { const A = allowance(), over = A.left < 0; return `<div class="lbl mt">Today you can spend</div>
+      <div class="row gap" style="align-items:flex-end"><div class="big ${over ? 'neg' : ''}">${over ? '-' : ''}${fLL(Math.abs(Math.round(A.left || 0)))}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${fUSD((A.left || 0) / rate())}</span></div>
+      ${A.started ? `<div class="sm" style="opacity:.8;margin-top:4px">${fLL(A.P.perDay)} today${A.profToday ? ` + 🟡 ${fLL(A.profToday)} shop profit` : ''}${A.extraToday ? ` + ${fLL(A.extraToday)} income` : ''} ${A.carried >= 0 ? `+ ${fLL(Math.round(A.carried))} from before` : `− ${fLL(Math.round(-A.carried))} spent too much before`}${A.spentToday ? ` − ${fLL(A.spentToday)} spent today` : ''}</div>` : `<div class="sm">Starts ${fmtDay(A.start)}</div>`}
+      <div class="accts"><a class="acct" href="#accounts"><div class="an"><span class="adot" style="background:#1F4A17">${ic('bank', 14)}</span>Neo</div><b>${fUSD(t.neoUSD)}</b><span class="muted sm">${S.pots.length} savings parts</span></a></div>`; })() : `<div class="lbl mt">Total balance</div>
       <div class="row gap" style="align-items:flex-end"><div class="big">${money(t.total)}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${other(t.total)}</span></div>
-      ${acctTiles(t)}
+      ${acctTiles(t)}`}
       <div class="foot">
         <div class="row gap wrap">
           <button class="btn dark" data-act="add-spend">${ic('minus', 16)} Spending</button>
@@ -1481,7 +1500,7 @@ function pageAccounts() {
   const shown = list.slice(0, 60);
   return `<div class="page-head">
       <div><h2>Payments</h2><p>Your savings to move, and everything that went in and out.</p></div>
-      <div class="row gap"><button class="btn ghost" data-act="countall">${ic('cash', 15)} Count all my money</button><button class="btn ghost" data-act="fix">${ic('edit', 15)} Fix a balance</button><button class="btn ghost" data-act="exchange">${ic('swap', 15)} Cash L.L ↔ $</button><button class="btn ghost" data-act="exchange" data-acct="whish">${ic('swap', 15)} Whish $ ↔ L.L</button><button class="btn dark" data-act="transfer">${ic('swap', 16)} Move money</button></div>
+      <div class="row gap"${S.settings.hideMoney ? ' hidden' : ''}><button class="btn ghost" data-act="countall">${ic('cash', 15)} Count all my money</button><button class="btn ghost" data-act="fix">${ic('edit', 15)} Fix a balance</button><button class="btn ghost" data-act="exchange">${ic('swap', 15)} Cash L.L ↔ $</button><button class="btn ghost" data-act="exchange" data-acct="whish">${ic('swap', 15)} Whish $ ↔ L.L</button><button class="btn dark" data-act="transfer">${ic('swap', 16)} Move money</button></div>
     </div>
     <div class="grid3">
       ${owedCard(true)}
@@ -1491,7 +1510,7 @@ function pageAccounts() {
     ${whishCard()}
       <section class="card span3">
         <div class="chead"><div class="ibox">${ic('history')}</div><h3>History</h3>
-          <div class="seg">${[['all', 'All'], ['neo', 'Neo'], ['whish', 'Whish'], ['cash', 'Cash']].map(([k, l]) => `<button data-act="hist" data-v="${k}" class="${hist === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="seg">${(S.settings.hideMoney ? [['all', 'All'], ['neo', 'Neo']] : [['all', 'All'], ['neo', 'Neo'], ['whish', 'Whish'], ['cash', 'Cash']]).map(([k, l]) => `<button data-act="hist" data-v="${k}" class="${hist === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         </div>
         ${shown.length ? `<div class="histlist">${shown.map(e => txRow(e, true, hist === 'neo' ? null : hist)).join('')}</div>${list.length > shown.length ? `<p class="muted sm">Showing the latest ${shown.length}.</p>` : ''}` : emptyBox('history', 'Nothing here yet')}
       </section>
@@ -1548,8 +1567,8 @@ function oweForm() {
 function mamaInfo() {
   const M = S.settings.mama; if (!M || !(+M.daily > 0)) return null;
   const days = TODAY < M.from ? 0 : daysBetween(M.from, TODAY) + 1;
-  const paid = sum(M.pays || [], p => +p.amount);
-  const owes = days * +M.daily - paid;
+  const paid = sum((M.pays || []).filter(p => !M.payFrom || (p.ts || 0) > M.payFrom), p => +p.amount);
+  const owes = (+M.carry || 0) + days * +M.daily - paid;   // the user (30 Dec): 75,000 a day from 31 Dec, the old days stay as they were
   const last = (M.pays || []).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
   return { M, days, paid, owes, last, daysOwed: Math.max(0, Math.round(owes / +M.daily)) };
 }
