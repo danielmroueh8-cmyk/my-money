@@ -808,9 +808,9 @@ function potInfo(p, b) {
 /* =========================================================
    RENDER
    ========================================================= */
-const tabs = () => TABS.filter(([k]) => k !== 'clients' || activeClients().length);   // the user (30 Dec): no clients now → no Clients tab
-const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'Weeks']];
-const UI = { hist: 'all', inout: 'spend' };
+const tabs = () => TABS.filter(([k]) => (k !== 'clients' || activeClients().length) && !(k === 'inout' && S.settings.hideMoney));   // the user (31 Dec): no In & Out (no more counting money)   // the user (30 Dec): no clients now → no Clients tab
+const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'My month']];
+const UI = { hist: 'all', inout: 'spend', mm: { metric: 'profit', year: null, month: null, week: null } };
 const route = () => { const h = location.hash.slice(1); return PAGES[h] ? h : 'overview'; };
 
 function render() {
@@ -822,7 +822,7 @@ function render() {
 }
 
 const NAV_ICONS = { overview: 'home', clients: 'users', accounts: 'bank', inout: 'swap', shop: 'bag', weeks: 'calendar' };
-const NAV_SHORT = { overview: 'Home', clients: 'Clients', accounts: 'Payments', inout: 'In & Out', shop: 'Shop', weeks: 'Weeks' };
+const NAV_SHORT = { overview: 'Home', clients: 'Clients', accounts: 'Payments', inout: 'In & Out', shop: 'Shop', weeks: 'Month' };
 // menu at the bottom of the screen on phones
 function bottomNav(p) {
   return `<nav class="bottomnav">${tabs().map(([k]) => `<a href="#${k}" class="${p === k || (k === 'shop' && p === 'shopdays') ? 'on' : ''}"><span class="bi">${ic(NAV_ICONS[k], 21)}</span><span>${NAV_SHORT[k]}</span></a>`).join('')}</nav>`;
@@ -1504,7 +1504,7 @@ function pageAccounts() {
       <div class="row gap"${S.settings.hideMoney ? ' hidden' : ''}><button class="btn ghost" data-act="countall">${ic('cash', 15)} Count all my money</button><button class="btn ghost" data-act="fix">${ic('edit', 15)} Fix a balance</button><button class="btn ghost" data-act="exchange">${ic('swap', 15)} Cash L.L ↔ $</button><button class="btn ghost" data-act="exchange" data-acct="whish">${ic('swap', 15)} Whish $ ↔ L.L</button><button class="btn dark" data-act="transfer">${ic('swap', 16)} Move money</button></div>
     </div>
     <div class="grid3">
-      ${owedCard(true)}
+      ${S.settings.hideMoney ? '' : owedCard(true)}
       ${jarCard()}
       ${savingCard(t.b)}
       ${payoutCard(t.b)}
@@ -2044,7 +2044,81 @@ function pageShop() {
 }
 
 /* ---------- Weeks ---------- */
+/* ---------- My month (the user, 31 Dec) ----------
+   Shop only: 🟡 profit, 📦 pieces, 💵 sales. Bar chart: year → month (weeks of 7 days + extra days) → week (7 days). Data starts 18 Dec 2026. */
+const MM_FROM = '2026-12-18';
+const DAYS_FULL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const mmSales = (a, b) => (S.shop?.sales || []).filter(x => x.date >= a && x.date <= b && x.date >= MM_FROM && x.date <= TODAY && x.cover !== 'me');
+function mmStat(a, b) {
+  const ss = mmSales(a, b), by = {};
+  for (const x of ss) { const k = x.item, r = (by[k] ||= { name: shopItem(k)?.name || '?', n: 0, ll: 0 }); r.n += +x.qty; r.ll += toLL(+x.total, x.cur); }
+  return { profit: sum(ss, x => toLL(saleProfit(x), x.cur)), n: sum(ss, x => +x.qty), ll: sum(ss, x => toLL(+x.total, x.cur)), best: Object.values(by).sort((p, q) => q.n - p.n || q.ll - p.ll).slice(0, 3) };
+}
+const mmStart = ym => ym === '2026-12' ? MM_FROM : ym + '-01';
+function mmWeeks(ym) {   // 7-day weeks inside the month; the days after 28 are "extra"
+  const a = mmStart(ym), end = monthEnd(ym, 0), out = [];
+  for (let d = a, i = 1; d <= end; i++) { const e = addDays(d, 6) > end ? end : addDays(d, 6); out.push({ a: d, b: e, extra: daysBetween(d, e) < 6, label: daysBetween(d, e) < 6 ? (daysBetween(d, e) + 1) + ' days' : 'Week ' + i }); d = addDays(e, 1); }
+  return out;
+}
+const mmShort = v => { const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : a >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v)); };
+function mmChart() {
+  const U = UI.mm, M = U.metric, val = st => M === 'profit' ? st.profit : M === 'n' ? st.n : st.ll;
+  const curY = +TODAY.slice(0, 4), year = U.year || curY;
+  let bars = [], title, back = '';
+  if (U.week) {
+    const w = U.week; title = `${fmtDM(w.a)} – ${fmtDM(w.b)}`; back = 'week';
+    for (let d = w.a; d <= w.b; d = addDays(d, 1)) bars.push({ v: val(mmStat(d, d)), top: DAYS_FULL[toDate(d).getDay()], bot: String(toDate(d).getDate()), future: d > TODAY, today: d === TODAY });
+  } else if (U.month) {
+    const ym = U.month; title = MONTHS_FULL[+ym.slice(5) - 1] + ' ' + ym.slice(0, 4); back = 'month';
+    bars = mmWeeks(ym).map(w => ({ v: val(mmStat(w.a, w.b)), top: w.label, bot: `${toDate(w.a).getDate()}–${toDate(w.b).getDate()}`, extra: w.extra, future: w.a > TODAY, today: w.a <= TODAY && TODAY <= w.b, act: `data-act="mm-week" data-a="${w.a}" data-b="${w.b}"` }));
+  } else {
+    title = String(year);
+    for (let m = 1; m <= 12; m++) {
+      const ym = year + '-' + String(m).padStart(2, '0');
+      if (ym < '2026-12') continue;   // no data before December 2026
+      bars.push({ v: val(mmStat(mmStart(ym), monthEnd(ym, 0))), top: MONTHS[m - 1], bot: '', future: mmStart(ym) > TODAY, today: TODAY.slice(0, 7) === ym, act: `data-act="mm-month" data-v="${ym}"` });
+    }
+  }
+  const max = Math.max(1, ...bars.map(b => b.v)), fmt = v => M === 'n' ? String(v) : mmShort(v);
+  const nav = U.week || U.month ? `<button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
+    : `<div class="row gap6"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
+  return `<section class="card span3 mmchart">
+    <div class="row between"><h3 style="margin:0">${title}</h3>${nav}</div>
+    <div class="seg mt8">${[['profit', '🟡 Profit'], ['n', '📦 Pieces'], ['ll', '💵 Sales']].map(([k, l]) => `<button data-act="mm-metric" data-v="${k}" class="${M === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''}>
+      <span class="mmv">${b.future ? '' : fmt(b.v)}</span><span class="mmcol"><i style="height:${b.future ? 0 : Math.max(b.v > 0 ? 4 : 0, b.v / max * 100)}%"></i></span><span class="mmt">${b.top}</span><span class="mmb">${b.bot}</span></${b.act ? 'button' : 'div'}>`).join('')}</div>
+    <p class="muted sm" style="margin:8px 0 0">${U.week ? '' : U.month ? 'Tap a week to see its days.' : 'Tap a month to see its weeks.'}</p>
+  </section>`;
+}
+function mmCard(ym) {
+  const a = mmStart(ym), b = monthEnd(ym, 0), st = mmStat(a, b), now = TODAY >= a && TODAY <= b;
+  return `<section class="card mmcard${now ? ' mmnow' : ''}">
+    <div class="chead"><div class="ibox">${ic('calendar')}</div><h3>${MONTHS_FULL[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</h3><span class="pill">${fmtDM(a)} – ${fmtDM(b)}</span></div>
+    <div class="mmstats"><div><div class="lbl">🟡 Shop profit</div><b class="pos">${fLL(st.profit)}</b></div><div><div class="lbl">📦 Pieces sold</div><b>${st.n}</b></div><div><div class="lbl">💵 Total sales</div><b>${fLL(st.ll)}</b></div></div>
+    <div class="lbl mt">🏆 Best sellers</div>
+    ${st.best.length ? st.best.map((x, i) => `<div class="row between sm" style="margin-top:6px"><span>${['🥇', '🥈', '🥉'][i]} ${esc(x.name)}</span><span class="muted">${x.n} sold · ${fLL(x.ll)}</span></div>`).join('') : '<p class="muted sm" style="margin:6px 0 0">No sales yet.</p>'}
+  </section>`;
+}
+function pageMyMonth() {
+  const months = []; for (let ym = '2026-12'; ym <= TODAY.slice(0, 7); ym = monthEnd(ym, 1).slice(0, 7)) months.unshift(ym);
+  return `<style>
+    .mmbars{display:flex;gap:6px;align-items:flex-end;height:210px;margin-top:14px}
+    .mmbar{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default}
+    button.mmbar{cursor:pointer}
+    .mmcol{flex:1;width:100%;max-width:46px;display:flex;align-items:flex-end;background:var(--soft);border-radius:10px;overflow:hidden}
+    .mmcol i{display:block;width:100%;background:#F5A524;border-radius:10px}
+    .mmbar.extra .mmcol i{background:#A970FF}.mmbar.extra .mmcol{max-width:30px}
+    .mmbar.now .mmt{font-weight:700;color:var(--ink)}
+    .mmbar.future{opacity:.45}
+    .mmv{font-size:11px;font-weight:600;white-space:nowrap}.mmt{font-size:11px;color:var(--muted,#888)}.mmb{font-size:10px;color:var(--muted,#888)}
+    .mmstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+    .mmcard.mmnow{outline:2px solid #F5A524}
+  </style>
+  <div class="page-head"><div><h2>My month</h2><p>Your shop, month by month.</p></div></div>
+  <div class="grid3">${mmChart()}${months.map(mmCard).join('')}</div>`;
+}
 function pageWeeks() {
+  if (S.settings.hideMoney) return pageMyMonth();
   const t = totals(), first = firstWeek();
   return `<div class="page-head"><div><h2>Weeks</h2><p>Every 2 weeks together, Friday → Thursday (first: 4 – 17 Dec). When they end, choose what to do with the money left.</p></div>${currencySeg()}</div>
   <div class="kpis">
@@ -2452,6 +2526,11 @@ document.addEventListener('click', e => {
       VIEW = d.v; try { localStorage.setItem(VIEW_KEY, VIEW); } catch { /* ignore */ }
       render(); break;
     case 'hist': UI.hist = d.v; render(); break;
+    case 'mm-metric': UI.mm.metric = d.v; render(); break;
+    case 'mm-year': UI.mm.year = +d.v; render(); break;
+    case 'mm-month': UI.mm.month = d.v; UI.mm.week = null; render(); break;
+    case 'mm-week': UI.mm.week = { a: d.a, b: d.b }; render(); break;
+    case 'mm-back': if (d.v === 'week') UI.mm.week = null; else UI.mm.month = null; render(); break;
     case 'inout': UI.inout = d.v; render(); break;
 
     case 'checkin':
