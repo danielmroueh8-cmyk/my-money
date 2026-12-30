@@ -498,6 +498,7 @@ function migrate(s) {
       const J = s.settings.jar; if (J && !J.movedOn) { J.goal = 200; J.split = { general: 150, clients: 25, bilal: 25 }; }
       s.m43 = true;
     }
+    if (!s.m44) { if (s.settings.aside) Object.assign(s.settings.aside, { monthly: true, from: '2027-01-01', times: 10, amount: 20 }); s.m44 = true; }
     return s;
   }
   if (s.v !== 1) return null;
@@ -1040,8 +1041,12 @@ const mixFx = a => [...(+a.usdPart ? [{ k: a.from + ':USD', v: -a.usdPart }] : [
 const mixTxt = a => [+a.usdPart ? fUSD(+a.usdPart) : '', +a.llPart ? fLL(+a.llPart) : ''].filter(Boolean).join(' + ') + ' from ' + (acctOf(a.from)?.short || '?');
 // the user (29 Dec): $25 every 4 days into the "aside for Neo" box (not in the drawer); "I put it in Neo" fills General, then Fatima, then Bilal
 const asideUSD = () => { const A = S.settings.aside; return A ? Math.round((sum(A.takes || [], a => +a.usd) - sum(A.deps || [], d => +d.usd)) * 100) / 100 : 0; };
+// the user (30 Dec): every calendar month alone — 10 × $20 spread inside the month (3, 6, 9 … last day)
+const monthOf = d => { const cs = d.slice(0, 8) + '01', [y, m] = d.split('-').map(Number), len = new Date(y, m, 0).getDate(); return { cs, ce: d.slice(0, 8) + String(len).padStart(2, '0'), len }; };
 function asideCycle(d = TODAY) {
-  const A = S.settings.aside, len = (+A.every || 4) * (+A.times || 7);
+  const A = S.settings.aside;
+  if (A.monthly) { const M = monthOf(d); let slot = 0; while (slot < (+A.times || 10) - 1 && asideDay(M.cs, slot) < d) slot++; return { ...M, slot }; }
+  const len = (+A.every || 4) * (+A.times || 7);
   const k = Math.floor(daysBetween(A.from, d) / len), cs = addDays(A.from, k * len), ce = addDays(cs, len - 1);
   const slot = Math.floor(daysBetween(cs, d) / (+A.every || 4));   // 0-based: which "4 days" we are in
   return { cs, ce, slot, len };
@@ -1056,7 +1061,7 @@ function asideSplit(usd, date) {
 }
 // the user (30 Dec): the round is 1 – 28 Jan, and each $25 is moved on the LAST day of its 4 days (4, 8 … 28 Jan)
 const asideOff = () => (S.settings.aside?.payAt === 'end' ? (+S.settings.aside.every || 4) - 1 : 0);
-const asideDay = (cs, i) => addDays(cs, i * (+S.settings.aside.every || 4) + asideOff());
+const asideDay = (cs, i) => { const A = S.settings.aside; if (A.monthly) { const M = monthOf(cs); return addDays(M.cs, Math.min(M.len, Math.max(1, Math.round((i + 1) * M.len / (+A.times || 10)))) - 1); } return addDays(cs, i * (+A.every || 4) + asideOff()); };
 // the 7 dates of a 28-day round; the ones already done get ✓
 function asideDates(cs, took) {
   const A = S.settings.aside;
@@ -1069,10 +1074,10 @@ function savingCard(b) {
   const boxRow = `<div class="dday" style="margin-top:12px"><div class="dtop"><b>💵 Aside for Neo</b><b>${fUSD(box)}</b></div><p class="muted sm" style="margin:0 0 ${box > 0 ? 10 : 0}px">Not in the drawer.</p>${box > 0 ? `<button class="btn lime wide" data-act="aside-dep">${ic('check', 16)} I put ${fUSD(box)} in Neo</button>` : ''}</div>`;
   const hist = [...(A.takes || []).map(a => ({ d: a.date, ts: a.ts || 0, t: `${fmtDay(a.date)} · took ${fUSD(+a.usd)} aside (${mixTxt(a)})`, id: a.id, k: 'take' })), ...(A.deps || []).map(d => ({ d: d.date, ts: d.ts || 0, t: `${fmtDay(d.date)} · ${fUSD(+d.usd)} → Neo (${Object.entries(d.parts).map(([k, v]) => fUSD(v) + ' ' + (acctOf('neo.' + k)?.short || k)).join(', ')})`, id: d.id, k: 'dep' }))]
     .sort((x, y) => y.d.localeCompare(x.d) || y.ts - x.ts).slice(0, 1).map(h => `<div class="sm" style="margin-top:8px;text-align:right"><button class="link sm" data-act="aside-undo" data-k="${h.k}" data-id="${h.id}">Undo last</button></div>`).join('');
-  const head = `<div class="chead"><div class="ibox">${ic('piggy')}</div><h3>Neo saving · ${fUSD(amt)} every ${A.every} days</h3>`;
+  const head = `<div class="chead"><div class="ibox">${ic('piggy')}</div><h3>Neo saving · ${A.monthly ? `${times} × ${fUSD(amt)} a month` : `${fUSD(amt)} every ${A.every} days`}</h3>`;
   if (TODAY < A.from) return `<section class="card savecard">${head}<span class="pill">${fUSD(amt * times)} a month</span></div>
     <div class="lbl">Next</div><div class="big2" style="margin:0">${fmtDay(asideDay(A.from, 0))}</div>${boxRow}${hist}</section>`;
-  const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = Math.min(times, Math.floor((daysBetween(C.cs, TODAY) + 1 + (A.every - 1 - asideOff())) / A.every));
+  const C = asideCycle(), took = (A.takes || []).filter(a => a.date >= C.cs && a.date <= C.ce).length, due = A.monthly ? Array.from({ length: times }, (_, i) => asideDay(C.cs, i)).filter(x => x <= TODAY).length : Math.min(times, Math.floor((daysBetween(C.cs, TODAY) + 1 + (A.every - 1 - asideOff())) / A.every));
   const pct = took / times, nextDay = asideDay(C.cs, took);
   const status0 = took >= times ? `<span class="pos">All ${times} done ✓ · next round from ${fmtDay(addDays(C.ce, 1))}</span>` : took >= due ? (took ? `<span class="pos">Done for now ✓ · next on ${fmtDay(nextDay)}</span>` : `Next: <b style="color:var(--ink)">${fmtDay(nextDay)}</b>`) : `<b style="color:var(--ink)">Take ${fUSD(amt)} aside now</b>${due - took > 1 ? ` · ${due - took} times late` : ''}`;
   return `<section class="card savecard">${head}<span class="pill">${took} / ${times}</span></div>
@@ -1093,7 +1098,7 @@ function payoutCard(b) {
       const per = +(A.caps || {})[p.id] || 0, jarPart = J && !J.movedOn ? +(J.split || {})[p.id] || 0 : 0;
       const need = Math.max(0, tgt - have - jarPart), n = per ? Math.ceil(need / per - 1e-9) : 0;
       const C = TODAY < A.from ? asideCycle(A.from) : asideCycle();
-      when = per ? (n ? 'ready about ' + fmtDay(addDays(C.ce, (n - 1) * C.len)) : 'ready when the December jar goes to Neo') : '';
+      when = per ? (n ? 'ready about ' + fmtDay(A.monthly ? (() => { let e = C.ce; for (let i = 1; i < n; i++) e = monthOf(addDays(e, 1)).ce; return e; })() : addDays(C.ce, (n - 1) * C.len)) : 'ready when the December jar goes to Neo') : '';
     }
     const last = (S.settings.payouts || []).filter(x => x.pot === p.id).slice(-1)[0];
     return `<div class="dday" style="margin-top:10px"><div class="dtop"><b>${esc(p.who)}</b><b>${fUSD(have)} <span class="muted sm">/ ${fUSD(tgt)}</span></b></div>
@@ -3254,7 +3259,7 @@ async function cloudSignOut() {
    ========================================================= */
 (function start() {
   const raw = readLocal();
-  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || !raw.m40 || !raw.m41 || !raw.m42 || !raw.m43 || raw.reset !== RESET_ID;
+  const upgrade = !raw || raw.v !== 2 || !raw.m3 || !raw.m4 || !raw.m5 || !raw.m6 || !raw.m7 || !raw.m8 || !raw.m9 || !raw.m10 || !raw.m11 || !raw.m12 || !raw.m13 || !raw.m14 || !raw.m15 || !raw.m16 || !raw.m17 || !raw.m18 || !raw.m19 || !raw.m20 || !raw.m21 || !raw.m22 || !raw.m23 || !raw.m24 || !raw.m25 || !raw.m26 || !raw.m27 || !raw.m28 || !raw.m29 || !raw.m30 || !raw.m31 || !raw.m32 || !raw.m33 || !raw.m34 || !raw.m35 || !raw.m36 || !raw.m37 || !raw.m38 || !raw.m39 || !raw.m40 || !raw.m41 || !raw.m42 || !raw.m43 || !raw.m44 || raw.reset !== RESET_ID;
   // keep a copy of the old data on this device, just in case
   if (raw && raw.reset !== RESET_ID) try { localStorage.setItem('moneysite.beforeReset', JSON.stringify(raw)); } catch { /* ignore */ }
   S = migrate(raw);
