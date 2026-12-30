@@ -3021,7 +3021,9 @@ document.addEventListener('submit', e => {
       const from = v.from === 'whish' ? 'whish' : 'cash', T = takeUSD(from, usd);
       const a = { id: uid(), date: TODAY, usd, from, cur: 'MIX', amt: 0, ...T, ts: Date.now() };
       (J.adds ||= []).push(a);
-      EV = null; save(); closeModal(); toast(`+${fUSD(usd)} in the jar · ${mixTxt(a)}`); render(); break;
+      EV = null;
+      if (jarUSD() >= J.goal - 0.004) { J.movedOn = TODAY; J.movedTs = Date.now(); EV = null; save(); closeModal(); toast(`🎉 Jar full! ${fUSD(J.goal)} → Neo (${jarSplitTxt(J)})`); render(); break; }   // the user (30 Dec): when the jar is full it goes to Neo by itself
+      save(); closeModal(); toast(`+${fUSD(usd)} in the jar · ${mixTxt(a)}`); render(); break;
     }
     case 'mamapaid': {
       const amt = Math.round(num('amount') || 0); if (!(amt > 0)) return toast('Write how much she gave');
