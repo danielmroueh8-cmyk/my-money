@@ -1961,6 +1961,7 @@ function pageShop() {
     <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
     <div style="display:grid;gap:18px">
       <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
+        ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
         ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>
       <section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
         ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>
@@ -2606,7 +2607,9 @@ document.addEventListener('click', e => {
       const o = shopOwes().find(x => x.who === d.who); if (!o) { closeModal(); return; }
       let amt = Math.round(+($('#paidAmt')?.value ?? o.ll) || 0); if (!(amt > 0)) return toast('Write how much they gave');
       if (amt > Math.round(o.ll)) return toast('That is more than they owe (' + fLL(o.ll) + ')');
-      const full = amt >= Math.round(o.ll);
+      const full = amt >= Math.round(o.ll), paidAmt = amt;
+      // the user (30 Dec): keep how the sales were, so a wrong 'Got paid' can be undone
+      S.settings.lastPaid = { who: d.who, amount: paidAmt, to, date: TODAY, ts: Date.now(), prev: o.list.map(x => ({ id: x.id, paidOn: x.paidOn ?? null, paidTs: x.paidTs ?? null, back: x.back ?? null, acct: x.acct ?? null, parts: JSON.parse(JSON.stringify(x.parts || [])) })) };
       for (const x of o.list.slice().sort((p, q) => p.date.localeCompare(q.date) || (p.ts || 0) - (q.ts || 0))) {
         if (amt <= 0) break;
         const rest = toLL(owedOf(x), x.cur);
@@ -2614,6 +2617,14 @@ document.addEventListener('click', e => {
         else { (x.parts ||= []).push({ date: TODAY, amount: x.cur === 'LL' ? amt : Math.round(amt / rate() * 100) / 100, to: x.cover ? to : null, ts: Date.now() }); amt = 0; }
       }
       EV = null; save(); closeModal(); toast(full ? `${d.who} paid ✓ · back to your ${to === 'whish' ? 'Whish' : 'Cash'}` : `${d.who} paid a part ✓ · still owes ${fLL(shopOwes().find(x => x.who === d.who)?.ll || 0)}`); render(); break;
+    }
+    case 'shop-paid-undo': {
+      const L = S.settings.lastPaid; if (!L) return;
+      ask('Undo this payment?', `${L.who} owes you again ${fLL(L.amount)}, and it comes out of your ${L.to === 'whish' ? 'Whish' : 'Cash'}.`, 'Undo', () => {
+        for (const p of L.prev) { const x = SHOP().sales.find(y => y.id === p.id); if (!x) continue; x.paidOn = p.paidOn; if (p.paidTs == null) delete x.paidTs; else x.paidTs = p.paidTs; if (p.back == null) delete x.back; else x.back = p.back; if (p.acct == null) x.acct = null; else x.acct = p.acct; x.parts = p.parts; if (!x.parts.length) delete x.parts; }
+        delete S.settings.lastPaid; EV = null; save(); toast('Undone ✓'); render();
+      });
+      break;
     }
     case 'shop-del': {
       const sh = SHOP(), coll = d.kind === 'sale' ? 'sales' : 'buys';
