@@ -1903,7 +1903,7 @@ function shopSellForm() {
       <label class="achip"><input type="radio" name="acct" value="later"><span><i class="pdot" style="background:#F5A524"></i>Pay later</span></label>
       <label class="achip"><input type="radio" name="acct" value="me"><span><i class="pdot" style="background:#F76B15"></i>🙋 For me</span></label>
     </div>
-    <div class="hint">For me = you pay only the 🟢 capital from Cash, no profit. It counts as spending.</div>
+    <div class="hint">For me (or buyer <b>Daniel</b>) = you pay only the 🟢 capital from Cash, no profit. It counts as spending.</div>
     <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = the 🟢 comes out of your drawer now (to the capital). When they pay you, all of it goes to your drawer or Whish.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
     <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
     <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
@@ -2928,8 +2928,9 @@ document.addEventListener('submit', e => {
       const f = $('form[data-form=shopsell]');
       const lines = SHOP().items.map(it => ({ it, q: Math.max(0, Math.floor(+v['q_' + it.id] || 0)), t: v['t_' + it.id] })).filter(l => l.q > 0);
       if (!lines.length) return toast('Tap + on what they took');
-      const me = v.acct === 'me';
-      const who = me ? 'Me' : (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
+      const isMe = n => /^(daniel|me|انا|أنا)$/i.test((n || '').trim());   // the user (30 Dec): buyer 'Daniel' = me → only the capital, no profit
+      const me = v.acct === 'me' || isMe(v.who);
+      const who = me ? 'Daniel' : (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
       const date = v.date || TODAY, oid = uid(), ts = Date.now();
       if (me) {
         lines.forEach(({ it, q }, n) => SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(keepOf(it) * q), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, me: true, paidOn: date, acct: 'cash', cover: 'me', ts: ts + n }));
