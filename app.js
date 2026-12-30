@@ -91,7 +91,8 @@ const CATS = [
   { id: 'fun', label: 'Fun', icon: 'star', color: '#A970FF' },
   { id: 'other', label: 'Other', icon: 'dots', color: '#A3A39E' },
 ];
-const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+// the user (30 Dec): things you take from your own shop = spending, only the 🟢 capital, no profit
+const CAT = Object.fromEntries([...CATS, { id: 'myshop', label: 'From my shop', icon: 'bag', color: '#F76B15' }].map(c => [c.id, c]));
 const INCS = [
   { id: 'gift', label: 'Gift', icon: 'gift', color: '#F06BB4' },
   { id: 'delivery', label: 'Delivery', icon: 'bike', color: '#F76B15' },
@@ -669,6 +670,10 @@ function events() {
       const on = r.on || d; if (on > TODAY) continue;
       add({ date: on, type: 'shopsplit', title: 'Drawer → 🟢 shop capital', sub: `${fmtDay(on)} · sales of ${fmtDay(d)} · Cash`, amount: +r.keep, cur: 'LL', sign: -1, ts: r.ts || 0, acct: 'cash' }, eff('cash', 'LL', -r.keep));
     }
+  }
+  for (const x of S.shop?.sales || []) if (x.cover === 'me' && x.date <= TODAY) {
+    const nm = (S.shop.items.find(i => i.id === x.item) || {}).name || '?';
+    add({ date: x.date, type: 'spend', title: `From my shop: ${x.qty}× ${nm}`, sub: `${fmtDay(x.date)} · For me · 🟢 back to the capital · Cash`, amount: +x.total, cur: x.cur, sign: -1, cat: 'myshop', ts: x.ts || 0, acct: 'cash' }, walletEff('cash', x.cur, -x.total));
   }
   for (const x of S.shop?.sales || []) {
     if (x.cover !== 'cash' || x.date > TODAY) continue;
@@ -1850,7 +1855,7 @@ function shopBuyForm(it) {
 }
 // the drawer of one day: every sale of that day (paid now, or pay later that the user paid from Cash), tips included
 function drawerDay(d, all) {
-  const ss = SHOP().sales.filter(x => x.date === d && (d >= drawerFrom() ? x.paidOn && !x.cover : (x.paidOn || x.cover)));
+  const ss = SHOP().sales.filter(x => x.date === d && (d >= drawerFrom() ? x.paidOn && !x.cover : (x.paidOn || x.cover) && x.cover !== 'me'));
   const ll = sum(ss, x => toLL(+x.total, x.cur)), keep = sum(ss, x => toLL(saleKeep(x) * +x.qty, x.cur));
   return { d, n: sum(ss, x => +x.qty), ll, keep, profit: ll - keep, tip: sum(ss, x => toLL(+x.tip || 0, x.cur)) };
 }
@@ -1887,7 +1892,7 @@ function shopSellForm() {
     </div>`; }).join('')}<p class="muted sm findnone" hidden style="margin:6px 2px">No item with that name.</p></div>
     <div class="cart" id="sellCart"><div class="muted sm">Nothing yet. Tap <b>+</b> on what they took.</div></div>
     <label class="lbl">Who bought it?</label>
-    <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho" required>
+    <input name="who" maxlength="30" placeholder="e.g. Mama" list="shopWho">
     <datalist id="shopWho">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${names.length ? `<div class="quick">${names.map(n => `<button type="button" class="chipbtn" data-act="shop-who" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
     <label class="lbl">Tip <span class="muted sm">(optional · extra they gave you → 🟡 profit)</span></label>
@@ -1896,7 +1901,9 @@ function shopSellForm() {
     <div class="achips">
       <label class="achip"><input type="radio" name="acct" value="cash" checked><span><i class="pdot" style="background:#7CC743"></i>Paid now</span></label>
       <label class="achip"><input type="radio" name="acct" value="later"><span><i class="pdot" style="background:#F5A524"></i>Pay later</span></label>
+      <label class="achip"><input type="radio" name="acct" value="me"><span><i class="pdot" style="background:#F76B15"></i>🙋 For me</span></label>
     </div>
+    <div class="hint">For me = you pay only the 🟢 capital from Cash, no profit. It counts as spending.</div>
     <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = the 🟢 comes out of your drawer now (to the capital). When they pay you, all of it goes to your drawer or Whish.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
     <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
     <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
@@ -2921,8 +2928,14 @@ document.addEventListener('submit', e => {
       const f = $('form[data-form=shopsell]');
       const lines = SHOP().items.map(it => ({ it, q: Math.max(0, Math.floor(+v['q_' + it.id] || 0)), t: v['t_' + it.id] })).filter(l => l.q > 0);
       if (!lines.length) return toast('Tap + on what they took');
-      const who = (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
-      const later = v.acct === 'later', date = v.date || TODAY, oid = uid(), ts = Date.now();
+      const me = v.acct === 'me';
+      const who = me ? 'Me' : (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
+      const date = v.date || TODAY, oid = uid(), ts = Date.now();
+      if (me) {
+        lines.forEach(({ it, q }, n) => SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(keepOf(it) * q), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, me: true, paidOn: date, acct: 'cash', cover: 'me', ts: ts + n }));
+        save(); toast(`For me: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')} · ${lines.map(l => native(r2(keepOf(l.it) * l.q), l.it.cur)).join(' + ')} from Cash → capital`); render(); break;
+      }
+      const later = v.acct === 'later';
       const tip = Math.max(0, +v.tip || 0);
       lines.forEach(({ it, q, t }, n) => {
         const total = (t !== undefined && t !== '' && +t > 0 ? +t : saleTotal(it, q)) + (n === 0 ? tip : 0);   // the tip goes on the first line → all of it is 🟡 profit
