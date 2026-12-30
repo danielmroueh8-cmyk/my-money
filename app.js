@@ -3304,3 +3304,5 @@ async function cloudSignOut() {
   render();
   cloudInit();
 })();
+
+// build 30-dec-jar-auto-move: when the December jar is full it moves to Neo by itself (the user, 30 Dec). This comment also makes the file a different size so the upload is fresh.
