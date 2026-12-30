@@ -2075,43 +2075,59 @@ function mmChart() {
     title = String(year);
     for (let m = 1; m <= 12; m++) {
       const ym = year + '-' + String(m).padStart(2, '0');
-      if (ym < '2026-12') continue;   // no data before December 2026
       bars.push({ v: val(mmStat(mmStart(ym), monthEnd(ym, 0))), top: MONTHS[m - 1], bot: '', future: mmStart(ym) > TODAY, today: TODAY.slice(0, 7) === ym, act: `data-act="mm-month" data-v="${ym}"` });
     }
   }
-  const max = Math.max(1, ...bars.map(b => b.v)), fmt = v => M === 'n' ? String(v) : mmShort(v);
-  const nav = U.week || U.month ? `<button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
-    : `<div class="row gap6"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
+  const raw = Math.max(1, ...bars.map(b => b.v)), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 2.5, 5, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmShort(v);
+  const ticks = [4, 3, 2, 1, 0].map(i => max * i / 4);
+  const head = U.week || U.month ? `<h3 style="margin:0">${title}</h3><button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
+    : `<div class="row gap6" style="align-items:center"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><h3 style="margin:0">${title}</h3><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
   return `<section class="card span3 mmchart">
-    <div class="row between"><h3 style="margin:0">${title}</h3>${nav}</div>
+    <div class="row between">${head}</div>
     <div class="seg mt8">${[['profit', '🟡 Profit'], ['n', '📦 Pieces'], ['ll', '💵 Sales']].map(([k, l]) => `<button data-act="mm-metric" data-v="${k}" class="${M === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''}>
-      <span class="mmv">${b.future ? '' : fmt(b.v)}</span><span class="mmcol"><i style="height:${b.future ? 0 : Math.max(b.v > 0 ? 4 : 0, b.v / max * 100)}%"></i></span><span class="mmt">${b.top}</span><span class="mmb">${b.bot}</span></${b.act ? 'button' : 'div'}>`).join('')}</div>
+    <div class="mmh">
+      <div class="mmaxis">${ticks.map(t => `<span>${fmt(M === 'n' ? Math.round(t) : t)}</span>`).join('')}</div>
+      <div class="mmplot">${ticks.map((t, i) => `<i class="mmgrid" style="bottom:${(4 - i) * 25}%"></i>`).join('')}
+        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%"></i></${b.act ? 'button' : 'div'}>`).join('')}</div>
+      </div>
+      <div></div>
+      <div class="mmlabels">${bars.map(b => `<span class="${b.today ? 'now' : ''}" style="${b.extra ? 'flex:.43' : ''}"><b>${b.top}</b>${b.bot ? `<small>${b.bot}</small>` : ''}</span>`).join('')}</div>
+    </div>
     <p class="muted sm" style="margin:8px 0 0">${U.week ? '' : U.month ? 'Tap a week to see its days.' : 'Tap a month to see its weeks.'}</p>
   </section>`;
 }
-function mmCard(ym) {
+function mmCard(ym) {   // the user (31 Dec): one full-width rectangle, data in one clear line
   const a = mmStart(ym), b = monthEnd(ym, 0), st = mmStat(a, b), now = TODAY >= a && TODAY <= b;
-  return `<section class="card mmcard${now ? ' mmnow' : ''}">
-    <div class="chead"><div class="ibox">${ic('calendar')}</div><h3>${MONTHS_FULL[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</h3><span class="pill">${fmtDM(a)} – ${fmtDM(b)}</span></div>
-    <div class="mmstats"><div><div class="lbl">🟡 Shop profit</div><b class="pos">${fLL(st.profit)}</b></div><div><div class="lbl">📦 Pieces sold</div><b>${st.n}</b></div><div><div class="lbl">💵 Total sales</div><b>${fLL(st.ll)}</b></div></div>
-    <div class="lbl mt">🏆 Best sellers</div>
-    ${st.best.length ? st.best.map((x, i) => `<div class="row between sm" style="margin-top:6px"><span>${['🥇', '🥈', '🥉'][i]} ${esc(x.name)}</span><span class="muted">${x.n} sold · ${fLL(x.ll)}</span></div>`).join('') : '<p class="muted sm" style="margin:6px 0 0">No sales yet.</p>'}
+  return `<section class="card span3 mmcard${now ? ' mmnow' : ''}">
+    <div class="row between"><h3 style="margin:0">${MONTHS_FULL[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</h3><span class="pill">${fmtDM(a)} – ${fmtDM(b)}</span></div>
+    <div class="mmrow">
+      <div class="mmcell"><div class="lbl">🟡 Shop profit</div><b class="pos">${fLL(st.profit)}</b></div>
+      <div class="mmcell"><div class="lbl">📦 Pieces sold</div><b>${st.n}</b></div>
+      <div class="mmcell"><div class="lbl">💵 Total sales</div><b>${fLL(st.ll)}</b></div>
+      <div class="mmcell mmbest"><div class="lbl">🏆 Best sellers</div>${st.best.length ? st.best.map((x, i) => `<div class="sm">${['🥇', '🥈', '🥉'][i]} <b>${esc(x.name)}</b> <span class="muted">· ${x.n} sold</span></div>`).join('') : '<div class="muted sm">No sales yet</div>'}</div>
+    </div>
   </section>`;
 }
 function pageMyMonth() {
   const months = []; for (let ym = '2026-12'; ym <= TODAY.slice(0, 7); ym = monthEnd(ym, 1).slice(0, 7)) months.unshift(ym);
   return `<style>
-    .mmbars{display:flex;gap:6px;align-items:flex-end;height:210px;margin-top:14px}
-    .mmbar{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default}
+    .mmh{display:grid;grid-template-columns:auto 1fr;column-gap:6px;margin-top:14px}
+    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:210px;text-align:right;font-size:10px;color:#888;margin-top:-6px;margin-bottom:-6px}
+    .mmplot{position:relative;height:210px;border-left:1.5px solid #bbb;border-bottom:1.5px solid #bbb}
+    .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed rgba(128,128,128,.25)}
+    .mmbars{position:absolute;inset:0;display:flex;align-items:flex-end;gap:0}
+    .mmbar{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;background:none;border:0;padding:0;font:inherit;cursor:default}
     button.mmbar{cursor:pointer}
-    .mmcol{flex:1;width:100%;max-width:46px;display:flex;align-items:flex-end;background:var(--soft);border-radius:10px;overflow:hidden}
-    .mmcol i{display:block;width:100%;background:#F5A524;border-radius:10px}
-    .mmbar.extra .mmcol i{background:#A970FF}.mmbar.extra .mmcol{max-width:30px}
-    .mmbar.now .mmt{font-weight:700;color:var(--ink)}
+    .mmbar i{display:block;width:100%;background:#F5A524;border:1px solid rgba(0,0,0,.18);border-bottom:0}
+    .mmbar.extra{flex:.43}.mmbar.extra i{background:#A970FF}
+    .mmbar.now i{background:#E08A00}
     .mmbar.future{opacity:.45}
-    .mmv{font-size:11px;font-weight:600;white-space:nowrap}.mmt{font-size:11px;color:var(--muted,#888)}.mmb{font-size:10px;color:var(--muted,#888)}
-    .mmstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+    .mmlabels{display:flex}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#888;line-height:1.25;padding-top:4px;display:flex;flex-direction:column}
+    .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:var(--ink)}.mmlabels small{font-size:9px}
+    .mmrow{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;margin-top:12px;border:1px solid rgba(128,128,128,.22);border-radius:12px;overflow:hidden}
+    .mmcell{padding:10px 12px;border-right:1px solid rgba(128,128,128,.22)}.mmcell:last-child{border-right:0}
+    .mmcell b{font-size:15px}.mmbest b{font-size:inherit}
+    @media (max-width:640px){.mmrow{grid-template-columns:repeat(3,1fr)}.mmcell:nth-child(3){border-right:0}.mmbest{grid-column:1/-1;border-top:1px solid rgba(128,128,128,.22)}.mmcell{padding:8px}.mmcell b{font-size:13px}}
     .mmcard.mmnow{outline:2px solid #F5A524}
   </style>
   <div class="page-head"><div><h2>My month</h2><p>Your shop, month by month.</p></div></div>
