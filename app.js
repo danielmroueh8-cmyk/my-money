@@ -2060,6 +2060,10 @@ function mmWeeks(ym) {   // 7-day weeks inside the month; the days after 28 are 
   for (let d = a, i = 1; d <= end; i++) { const e = addDays(d, 6) > end ? end : addDays(d, 6); out.push({ a: d, b: e, extra: daysBetween(d, e) < 6, label: daysBetween(d, e) < 6 ? (daysBetween(d, e) + 1) + ' days' : 'Week ' + i }); d = addDays(e, 1); }
   return out;
 }
+// the user (1 Jan): shop profit goal $50 a month, split over the days of that month
+const MM_GOAL_USD = 50;
+const mmDayGoal = d => MM_GOAL_USD * rate() / toDate(monthEnd(d.slice(0, 7), 0)).getDate();
+const mmGoal = (a, b) => { let g = 0; for (let d = a; d <= b; d = addDays(d, 1)) g += mmDayGoal(d); return g; };
 // the user (31 Dec): My month can switch between L.L and dollars
 const mmUSD = () => UI.mm.cur === 'usd';
 const mmMoney = ll => mmUSD() ? fUSD(ll / rate()) : fLL(ll);
@@ -2071,18 +2075,20 @@ function mmChart() {
   let bars = [], title, back = '';
   if (U.week) {
     const w = U.week; title = `${fmtDM(w.a)} – ${fmtDM(w.b)}`; back = 'week';
-    for (let d = w.a; d <= w.b; d = addDays(d, 1)) bars.push({ v: val(mmStat(d, d)), top: DAYS_FULL[toDate(d).getDay()], bot: String(toDate(d).getDate()), future: d > TODAY, today: d === TODAY });
+    for (let d = w.a; d <= w.b; d = addDays(d, 1)) bars.push({ a: d, b: d, v: val(mmStat(d, d)), top: DAYS_FULL[toDate(d).getDay()], bot: String(toDate(d).getDate()), future: d > TODAY, today: d === TODAY });
   } else if (U.month) {
     const ym = U.month; title = MONTHS_FULL[+ym.slice(5) - 1] + ' ' + ym.slice(0, 4); back = 'month';
-    bars = mmWeeks(ym).map(w => ({ v: val(mmStat(w.a, w.b)), top: w.label, bot: `${toDate(w.a).getDate()}–${toDate(w.b).getDate()}`, extra: w.extra, future: w.a > TODAY, today: w.a <= TODAY && TODAY <= w.b, act: `data-act="mm-week" data-a="${w.a}" data-b="${w.b}"` }));
+    bars = mmWeeks(ym).map(w => ({ a: w.a, b: w.b, v: val(mmStat(w.a, w.b)), top: w.label, bot: `${toDate(w.a).getDate()}–${toDate(w.b).getDate()}`, extra: w.extra, future: w.a > TODAY, today: w.a <= TODAY && TODAY <= w.b, act: `data-act="mm-week" data-a="${w.a}" data-b="${w.b}"` }));
   } else {
     title = String(year);
     for (let m = 1; m <= 12; m++) {
       const ym = year + '-' + String(m).padStart(2, '0');
-      bars.push({ v: val(mmStat(mmStart(ym), monthEnd(ym, 0))), top: MONTHS[m - 1], bot: '', future: mmStart(ym) > TODAY, today: TODAY.slice(0, 7) === ym, act: `data-act="mm-month" data-v="${ym}"` });
+      bars.push({ a: mmStart(ym), b: monthEnd(ym, 0), v: val(mmStat(mmStart(ym), monthEnd(ym, 0))), top: MONTHS[m - 1], bot: '', future: mmStart(ym) > TODAY, today: TODAY.slice(0, 7) === ym, act: `data-act="mm-month" data-v="${ym}"` });
     }
   }
-  const raw = Math.max(1, ...bars.map(b => b.v)), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 4, 8, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmUSD() ? mmShortUSD(v) : mmShort(v);
+  const showG = M === 'profit', cv = ll => ll / (mmUSD() ? rate() : 1);
+  bars.forEach(b => { b.g = showG ? cv(mmGoal(b.a, b.b)) : 0; b.hit = showG && b.v >= b.g - 1e-9; });
+  const raw = Math.max(1, ...bars.map(b => Math.max(b.v, b.g))), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 4, 8, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmUSD() ? mmShortUSD(v) : mmShort(v);
   const ticks = [4, 3, 2, 1, 0].map(i => max * i / 4);
   const head = U.week || U.month ? `<h3 style="margin:0">${title}</h3><button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
     : `<div class="row gap6" style="align-items:center"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><h3 style="margin:0">${title}</h3><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
@@ -2092,11 +2098,12 @@ function mmChart() {
     <div class="mmh">
       <div class="mmaxis">${ticks.map(t => `<span>${fmt(M === 'n' ? Math.round(t) : t)}</span>`).join('')}</div>
       <div class="mmplot">${ticks.map((t, i) => `<i class="mmgrid" style="bottom:${(4 - i) * 25}%"></i>`).join('')}
-        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%">${!b.future && b.v > 0 ? `<em class="mmval">${fmt(b.v)}</em>` : ''}</i></${b.act ? 'button' : 'div'}>`).join('')}</div>
+        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%">${!b.future && b.v > 0 ? `<em class="mmval${b.hit ? ' hit' : ''}">${b.hit ? '✓ ' : ''}${fmt(b.v)}</em>` : ''}</i>${showG ? `<s class="mmgoal${b.hit ? ' hit' : ''}" style="bottom:${Math.min(100, b.g / max * 100)}%"></s>` : ''}</${b.act ? 'button' : 'div'}>`).join('')}</div>
       </div>
       <div></div>
       <div class="mmlabels">${bars.map(b => `<span class="${b.today ? 'now' : ''}" style="${b.extra ? 'flex:.43' : ''}"><b>${b.top}</b>${b.bot ? `<small>${b.bot}</small>` : ''}</span>`).join('')}</div>
     </div>
+    ${showG ? `<div class="mmlegend"><s></s> 🎯 Goal: <b>${mmUSD() ? fUSD(MM_GOAL_USD) : fLL(MM_GOAL_USD * rate())}</b> a month · <b>${mmMoney(mmDayGoal(TODAY))}</b> a day</div>` : ''}
     <p class="muted sm" style="margin:8px 0 0">${U.week ? '' : U.month ? 'Tap a week to see its days.' : 'Tap a month to see its weeks.'}</p>
   </section>`;
 }
@@ -2110,7 +2117,16 @@ function mmCard(ym) {   // the user (31 Dec): one full-width rectangle, data in 
       <div class="mmcell"><div class="lbl">💵 Total sales</div><b>${mmMoney(st.ll)}</b></div>
       <div class="mmcell mmbest"><div class="lbl">🏆 Best sellers</div>${st.best.length ? st.best.map((x, i) => `<div class="sm">${['🥇', '🥈', '🥉'][i]} <b>${esc(x.name)}</b> <span class="muted">· ${x.n} sold</span></div>`).join('') : '<div class="muted sm">No sales yet</div>'}</div>
     </div>
+    ${mmGoalRow(a, b, st, now)}
   </section>`;
+}
+function mmGoalRow(a, b, st, now) {   // the user (1 Jan): goal of the month + goal of today
+  const g = mmGoal(a, b), pct = Math.round(st.profit / g * 100), td = now ? mmStat(TODAY, TODAY).profit : 0, tg = mmDayGoal(TODAY);
+  return `<div class="mmgoalrow">
+      <div class="mmgl"><span>🎯 Month goal</span><b>${mmMoney(st.profit)} <span class="muted">of ${mmMoney(g)}</span></b></div>
+      <div class="mmprog"><i style="width:${Math.min(100, pct)}%" class="${pct >= 100 ? 'hit' : ''}"></i></div><b class="mmpct${pct >= 100 ? ' hit' : ''}">${pct >= 100 ? '✓ ' : ''}${pct}%</b>
+      ${now ? `<div class="mmgl mmtoday"><span>📅 Today</span><b class="${td >= tg ? 'pos' : ''}">${mmMoney(td)} <span class="muted">of ${mmMoney(tg)}</span>${td >= tg ? ' ✓' : ''}</b></div>` : ''}
+    </div>`;
 }
 function pageMyMonth() {
   const months = []; for (let ym = '2026-12'; ym <= TODAY.slice(0, 7); ym = monthEnd(ym, 1).slice(0, 7)) months.unshift(ym);
@@ -2138,6 +2154,15 @@ function pageMyMonth() {
     .mmbar i{position:relative}
     .mmval{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:4px;font-style:normal;font-size:11px;font-weight:700;color:var(--lime-ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.08)}
     @media (max-width:640px){.mmval{font-size:9px;padding:0 3px}}
+    .mmbar{position:relative}.mmgoal{position:absolute;left:-2px;right:-2px;height:0;border-top:2px dashed #f76b15;pointer-events:none;z-index:2}.mmgoal.hit{border-top-color:var(--dark)}
+    .mmval.hit{background:var(--lime);border-color:var(--lime)}
+    .mmlegend{margin-top:10px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}.mmlegend s{display:inline-block;width:18px;border-top:2px dashed #f76b15}.mmlegend b{color:var(--ink)}
+    .mmgoalrow{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px 12px;margin-top:12px;padding:12px 14px;border:1px solid rgba(128,128,128,.22);border-radius:12px}
+    .mmgl{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}.mmgl b{font-size:14px;color:var(--ink)}
+    .mmprog{height:12px;background:var(--soft);border-radius:99px;overflow:hidden}.mmprog i{display:block;height:100%;background:#f76b15;border-radius:99px}.mmprog i.hit{background:var(--lime)}
+    .mmpct{font-size:15px;color:#f76b15}.mmpct.hit{color:var(--dark)}
+    .mmtoday{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center;border-top:1px dashed var(--line);padding-top:8px}
+    @media (max-width:640px){.mmgoalrow{grid-template-columns:1fr auto}.mmgoalrow .mmgl:first-child{grid-column:1/-1}}
     /* the user (1 Jan): on the phone the buttons fill the whole width, evenly */
     @media (max-width:640px){.mmchart .mmsw{flex-direction:column;align-items:stretch}.mmchart .mmsw>.seg{display:flex;width:100%}.mmchart .mmsw>.seg button{flex:1;justify-content:center;text-align:center;padding-left:4px;padding-right:4px}
       .mmcell{min-width:0}.mmcell>.lbl{font-size:11px;padding:8px 2px}.mmcell>b{word-break:break-word}}
