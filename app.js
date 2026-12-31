@@ -2063,7 +2063,7 @@ function mmWeeks(ym) {   // 7-day weeks inside the month; the days after 28 are 
 // the user (1 Jan): shop profit goal $50 a month, split over the days of that month
 const MM_GOAL_USD = 50;
 const mmDayGoal = d => MM_GOAL_USD * rate() / toDate(monthEnd(d.slice(0, 7), 0)).getDate();
-const mmGoal = (a, b) => { let g = 0; for (let d = a; d <= b; d = addDays(d, 1)) g += mmDayGoal(d); return g; };
+const mmGoal = (a, b) => { let g = 0; for (let d = a < MM_FROM ? MM_FROM : a; d <= b; d = addDays(d, 1)) g += mmDayGoal(d); return g; };   // no goal before the shop started (18 Dec)
 // the user (31 Dec): My month can switch between L.L and dollars
 const mmUSD = () => UI.mm.cur === 'usd';
 const mmMoney = ll => mmUSD() ? fUSD(ll / rate()) : fLL(ll);
@@ -2087,7 +2087,7 @@ function mmChart() {
     }
   }
   const showG = M === 'profit', cv = ll => ll / (mmUSD() ? rate() : 1);
-  bars.forEach(b => { b.g = showG ? cv(mmGoal(b.a, b.b)) : 0; b.hit = showG && b.v >= b.g - 1e-9; });
+  bars.forEach(b => { b.g = showG ? cv(mmGoal(b.a, b.b)) : 0; b.hit = showG && b.g > 0 && b.v >= b.g - 1e-9; });
   const raw = Math.max(1, ...bars.map(b => Math.max(b.v, b.g))), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 4, 8, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmUSD() ? mmShortUSD(v) : mmShort(v);
   const ticks = [4, 3, 2, 1, 0].map(i => max * i / 4);
   const head = U.week || U.month ? `<h3 style="margin:0">${title}</h3><button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
@@ -2098,7 +2098,7 @@ function mmChart() {
     <div class="mmh">
       <div class="mmaxis">${ticks.map(t => `<span>${fmt(M === 'n' ? Math.round(t) : t)}</span>`).join('')}</div>
       <div class="mmplot">${ticks.map((t, i) => `<i class="mmgrid" style="bottom:${(4 - i) * 25}%"></i>`).join('')}
-        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%">${!b.future && b.v > 0 ? `<em class="mmval${b.hit ? ' hit' : ''}">${b.hit ? '✓ ' : ''}${fmt(b.v)}</em>` : ''}</i>${showG ? `<s class="mmgoal${b.hit ? ' hit' : ''}" style="bottom:${Math.min(100, b.g / max * 100)}%"></s>` : ''}</${b.act ? 'button' : 'div'}>`).join('')}</div>
+        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%">${!b.future && b.v > 0 ? `<em class="mmval${b.hit ? ' hit' : ''}">${b.hit ? '✓ ' : ''}${fmt(b.v)}</em>` : ''}</i>${showG && b.g > 0 ? `<s class="mmgoal${b.hit ? ' hit' : ''}" style="bottom:${Math.min(100, b.g / max * 100)}%"></s>` : ''}</${b.act ? 'button' : 'div'}>`).join('')}</div>
       </div>
       <div></div>
       <div class="mmlabels">${bars.map(b => `<span class="${b.today ? 'now' : ''}" style="${b.extra ? 'flex:.43' : ''}"><b>${b.top}</b>${b.bot ? `<small>${b.bot}</small>` : ''}</span>`).join('')}</div>
