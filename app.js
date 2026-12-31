@@ -2078,7 +2078,7 @@ function mmChart() {
       bars.push({ v: val(mmStat(mmStart(ym), monthEnd(ym, 0))), top: MONTHS[m - 1], bot: '', future: mmStart(ym) > TODAY, today: TODAY.slice(0, 7) === ym, act: `data-act="mm-month" data-v="${ym}"` });
     }
   }
-  const raw = Math.max(1, ...bars.map(b => b.v)), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 2.5, 5, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmShort(v);
+  const raw = Math.max(1, ...bars.map(b => b.v)), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 4, 8, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmShort(v);
   const ticks = [4, 3, 2, 1, 0].map(i => max * i / 4);
   const head = U.week || U.month ? `<h3 style="margin:0">${title}</h3><button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
     : `<div class="row gap6" style="align-items:center"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><h3 style="margin:0">${title}</h3><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
@@ -2111,19 +2111,28 @@ function mmCard(ym) {   // the user (31 Dec): one full-width rectangle, data in 
 function pageMyMonth() {
   const months = []; for (let ym = '2026-12'; ym <= TODAY.slice(0, 7); ym = monthEnd(ym, 1).slice(0, 7)) months.unshift(ym);
   return `<style>
-    .mmh{display:grid;grid-template-columns:auto 1fr;column-gap:6px;margin-top:14px}
-    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:210px;text-align:right;font-size:10px;color:#888;margin-top:-6px;margin-bottom:-6px}
-    .mmplot{position:relative;height:210px;border-left:1.5px solid #bbb;border-bottom:1.5px solid #bbb}
-    .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed rgba(128,128,128,.25)}
-    .mmbars{position:absolute;inset:0 3px;display:flex;align-items:flex-end;gap:4px}
+    /* the user (31 Dec): modern chart, blue + teal */
+    .mmchart{background:linear-gradient(160deg,#F8FBFF 0%,#EEF6FF 55%,#E9FBF8 100%);border:1px solid #DBEAFE}
+    .mmchart h3{color:#0F172A}
+    .mmchart .iconbtn{background:#fff;color:#2563EB;border:1px solid #DBEAFE;box-shadow:0 1px 3px rgba(37,99,235,.12)}
+    .mmchart .iconbtn:disabled{opacity:.35}
+    .mmchart .seg{background:#fff;border:1px solid #DBEAFE}
+    .mmchart .seg button.on{background:linear-gradient(135deg,#2563EB,#14B8A6);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.3)}
+    .mmchart .btn.ghost{color:#2563EB;border-color:#BFDBFE;background:#fff}
+    .mmh{display:grid;grid-template-columns:auto 1fr;column-gap:8px;margin-top:16px}
+    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:220px;text-align:right;font-size:10px;font-weight:600;color:#64748B;margin-top:-6px;margin-bottom:-6px}
+    .mmplot{position:relative;height:220px;border-bottom:2px solid #CBD5E1}
+    .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed #DBEAFE}
+    .mmbars{position:absolute;inset:0 4px;display:flex;align-items:flex-end;gap:6px}
     .mmbar{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;background:none;border:0;padding:0;font:inherit;cursor:default}
     button.mmbar{cursor:pointer}
-    .mmbar i{display:block;width:100%;background:#F5A524;border:1px solid rgba(0,0,0,.18);border-bottom:0}
-    .mmbar.extra{flex:.43}.mmbar.extra i{background:#A970FF}
-    .mmbar.now i{background:#E08A00}
-    .mmbar.future{opacity:.45}
-    .mmlabels{display:flex;gap:4px;padding:0 3px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#888;line-height:1.25;padding-top:4px;display:flex;flex-direction:column}
-    .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:var(--ink)}.mmlabels small{font-size:9px}
+    .mmbar i{display:block;width:100%;background:linear-gradient(180deg,#14B8A6 0%,#2563EB 100%);border-radius:8px 8px 3px 3px;box-shadow:0 4px 12px rgba(37,99,235,.22);transition:transform .15s,filter .15s}
+    button.mmbar:hover i{filter:brightness(1.08);transform:translateY(-2px)}
+    .mmbar.extra{flex:.43}.mmbar.extra i{background:linear-gradient(180deg,#99F6E4,#5EEAD4);box-shadow:none}
+    .mmbar.now i{background:linear-gradient(180deg,#2DD4BF 0%,#1D4ED8 100%);box-shadow:0 6px 16px rgba(29,78,216,.35)}
+    .mmbar.future{opacity:.35}
+    .mmlabels{display:flex;gap:6px;padding:0 4px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#64748B;line-height:1.25;padding-top:6px;display:flex;flex-direction:column}
+    .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:#1D4ED8}.mmlabels small{font-size:9px;color:#94A3B8}
     .mmrow{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;margin-top:12px;border:1px solid rgba(128,128,128,.22);border-radius:12px;overflow:hidden}
     .mmcell{padding:0;border-right:1px solid rgba(128,128,128,.22);text-align:center;display:flex;flex-direction:column}.mmcell:last-child{border-right:0}
     .mmcell>.lbl{margin:0;padding:8px 6px;border-bottom:1px solid rgba(128,128,128,.22);background:rgba(128,128,128,.06)}
