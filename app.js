@@ -2115,19 +2115,21 @@ function pageMyMonth() {
     .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:210px;text-align:right;font-size:10px;color:#888;margin-top:-6px;margin-bottom:-6px}
     .mmplot{position:relative;height:210px;border-left:1.5px solid #bbb;border-bottom:1.5px solid #bbb}
     .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed rgba(128,128,128,.25)}
-    .mmbars{position:absolute;inset:0;display:flex;align-items:flex-end;gap:0}
+    .mmbars{position:absolute;inset:0 3px;display:flex;align-items:flex-end;gap:4px}
     .mmbar{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;background:none;border:0;padding:0;font:inherit;cursor:default}
     button.mmbar{cursor:pointer}
     .mmbar i{display:block;width:100%;background:#F5A524;border:1px solid rgba(0,0,0,.18);border-bottom:0}
     .mmbar.extra{flex:.43}.mmbar.extra i{background:#A970FF}
     .mmbar.now i{background:#E08A00}
     .mmbar.future{opacity:.45}
-    .mmlabels{display:flex}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#888;line-height:1.25;padding-top:4px;display:flex;flex-direction:column}
+    .mmlabels{display:flex;gap:4px;padding:0 3px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#888;line-height:1.25;padding-top:4px;display:flex;flex-direction:column}
     .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:var(--ink)}.mmlabels small{font-size:9px}
     .mmrow{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;margin-top:12px;border:1px solid rgba(128,128,128,.22);border-radius:12px;overflow:hidden}
-    .mmcell{padding:10px 12px;border-right:1px solid rgba(128,128,128,.22)}.mmcell:last-child{border-right:0}
-    .mmcell b{font-size:15px}.mmbest b{font-size:inherit}
-    @media (max-width:640px){.mmrow{grid-template-columns:repeat(3,1fr)}.mmcell:nth-child(3){border-right:0}.mmbest{grid-column:1/-1;border-top:1px solid rgba(128,128,128,.22)}.mmcell{padding:8px}.mmcell b{font-size:13px}}
+    .mmcell{padding:0;border-right:1px solid rgba(128,128,128,.22);text-align:center;display:flex;flex-direction:column}.mmcell:last-child{border-right:0}
+    .mmcell>.lbl{margin:0;padding:8px 6px;border-bottom:1px solid rgba(128,128,128,.22);background:rgba(128,128,128,.06)}
+    .mmcell>b{flex:1;display:flex;align-items:center;justify-content:center;padding:12px 6px;font-size:16px}
+    .mmbest>div.sm{padding:4px 8px}.mmbest>div.sm:nth-child(2){padding-top:8px}.mmbest>div.sm:last-child{padding-bottom:8px}.mmbest b{font-size:inherit}
+    @media (max-width:640px){.mmrow{grid-template-columns:repeat(3,1fr)}.mmcell:nth-child(3){border-right:0}.mmbest{grid-column:1/-1;border-top:1px solid rgba(128,128,128,.22)}.mmcell>b{font-size:14px;padding:10px 4px}}
     .mmcard.mmnow{outline:2px solid #F5A524}
   </style>
   <div class="page-head"><div><h2>My month</h2><p>Your shop, month by month.</p></div></div>
