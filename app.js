@@ -810,7 +810,7 @@ function potInfo(p, b) {
    ========================================================= */
 const tabs = () => TABS.filter(([k]) => (k !== 'clients' || activeClients().length) && !(k === 'inout' && S.settings.hideMoney));   // the user (31 Dec): no In & Out (no more counting money)   // the user (30 Dec): no clients now → no Clients tab
 const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'My month']];
-const UI = { hist: 'all', inout: 'spend', mm: { metric: 'profit', year: null, month: null, week: null } };
+const UI = { hist: 'all', inout: 'spend', mm: { metric: 'profit', year: null, month: null, week: null, cur: (() => { try { return localStorage.getItem('mm.cur') === 'usd' ? 'usd' : 'll'; } catch (e) { return 'll'; } })() } };
 const route = () => { const h = location.hash.slice(1); return PAGES[h] ? h : 'overview'; };
 
 function render() {
@@ -2060,9 +2060,13 @@ function mmWeeks(ym) {   // 7-day weeks inside the month; the days after 28 are 
   for (let d = a, i = 1; d <= end; i++) { const e = addDays(d, 6) > end ? end : addDays(d, 6); out.push({ a: d, b: e, extra: daysBetween(d, e) < 6, label: daysBetween(d, e) < 6 ? (daysBetween(d, e) + 1) + ' days' : 'Week ' + i }); d = addDays(e, 1); }
   return out;
 }
+// the user (31 Dec): My month can switch between L.L and dollars
+const mmUSD = () => UI.mm.cur === 'usd';
+const mmMoney = ll => mmUSD() ? fUSD(ll / rate()) : fLL(ll);
+const mmShortUSD = v => { const a = Math.abs(v); return '$' + (a >= 1e3 ? (v / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : a >= 10 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString()); };
 const mmShort = v => { const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : a >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v)); };
 function mmChart() {
-  const U = UI.mm, M = U.metric, val = st => M === 'profit' ? st.profit : M === 'n' ? st.n : st.ll;
+  const U = UI.mm, M = U.metric, val = st => M === 'n' ? st.n : (M === 'profit' ? st.profit : st.ll) / (mmUSD() ? rate() : 1);
   const curY = +TODAY.slice(0, 4), year = U.year || curY;
   let bars = [], title, back = '';
   if (U.week) {
@@ -2078,13 +2082,13 @@ function mmChart() {
       bars.push({ v: val(mmStat(mmStart(ym), monthEnd(ym, 0))), top: MONTHS[m - 1], bot: '', future: mmStart(ym) > TODAY, today: TODAY.slice(0, 7) === ym, act: `data-act="mm-month" data-v="${ym}"` });
     }
   }
-  const raw = Math.max(1, ...bars.map(b => b.v)), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 4, 8, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmShort(v);
+  const raw = Math.max(1, ...bars.map(b => b.v)), p10 = Math.pow(10, Math.floor(Math.log10(raw))), max = [1, 2, 4, 8, 10].map(k => k * p10).find(k => k >= raw) || raw, fmt = v => M === 'n' ? String(v) : mmUSD() ? mmShortUSD(v) : mmShort(v);
   const ticks = [4, 3, 2, 1, 0].map(i => max * i / 4);
   const head = U.week || U.month ? `<h3 style="margin:0">${title}</h3><button class="btn sm ghost" data-act="mm-back" data-v="${back}">‹ Back</button>`
     : `<div class="row gap6" style="align-items:center"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><h3 style="margin:0">${title}</h3><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
   return `<section class="card span3 mmchart">
     <div class="row between">${head}</div>
-    <div class="seg mt8">${[['profit', '🟡 Profit'], ['n', '📦 Pieces'], ['ll', '💵 Sales']].map(([k, l]) => `<button data-act="mm-metric" data-v="${k}" class="${M === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="row between mt8" style="flex-wrap:wrap;gap:8px"><div class="seg">${[['profit', '🟡 Profit'], ['n', '📦 Pieces'], ['ll', '💵 Sales']].map(([k, l]) => `<button data-act="mm-metric" data-v="${k}" class="${M === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="seg mmcur"><button data-act="mm-cur" data-v="ll" class="${mmUSD() ? '' : 'on'}">L.L</button><button data-act="mm-cur" data-v="usd" class="${mmUSD() ? 'on' : ''}">$ Dollar</button></div></div>
     <div class="mmh">
       <div class="mmaxis">${ticks.map(t => `<span>${fmt(M === 'n' ? Math.round(t) : t)}</span>`).join('')}</div>
       <div class="mmplot">${ticks.map((t, i) => `<i class="mmgrid" style="bottom:${(4 - i) * 25}%"></i>`).join('')}
@@ -2101,9 +2105,9 @@ function mmCard(ym) {   // the user (31 Dec): one full-width rectangle, data in 
   return `<section class="card span3 mmcard${now ? ' mmnow' : ''}">
     <div class="row between"><h3 style="margin:0">${MONTHS_FULL[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</h3><span class="pill">${fmtDM(a)} – ${fmtDM(b)}</span></div>
     <div class="mmrow">
-      <div class="mmcell"><div class="lbl">🟡 Shop profit</div><b class="pos">${fLL(st.profit)}</b></div>
+      <div class="mmcell"><div class="lbl">🟡 Shop profit</div><b class="pos">${mmMoney(st.profit)}</b></div>
       <div class="mmcell"><div class="lbl">📦 Pieces sold</div><b>${st.n}</b></div>
-      <div class="mmcell"><div class="lbl">💵 Total sales</div><b>${fLL(st.ll)}</b></div>
+      <div class="mmcell"><div class="lbl">💵 Total sales</div><b>${mmMoney(st.ll)}</b></div>
       <div class="mmcell mmbest"><div class="lbl">🏆 Best sellers</div>${st.best.length ? st.best.map((x, i) => `<div class="sm">${['🥇', '🥈', '🥉'][i]} <b>${esc(x.name)}</b> <span class="muted">· ${x.n} sold</span></div>`).join('') : '<div class="muted sm">No sales yet</div>'}</div>
     </div>
   </section>`;
@@ -2111,31 +2115,31 @@ function mmCard(ym) {   // the user (31 Dec): one full-width rectangle, data in 
 function pageMyMonth() {
   const months = []; for (let ym = '2026-12'; ym <= TODAY.slice(0, 7); ym = monthEnd(ym, 1).slice(0, 7)) months.unshift(ym);
   return `<style>
-    /* the user (31 Dec): modern chart, blue + teal */
-    .mmchart{background:linear-gradient(160deg,#F8FBFF 0%,#EEF6FF 55%,#E9FBF8 100%);border:1px solid #DBEAFE}
-    .mmchart h3{color:#0F172A}
-    .mmchart .iconbtn{background:#fff;color:#2563EB;border:1px solid #DBEAFE;box-shadow:0 1px 3px rgba(37,99,235,.12)}
+    /* the user (31 Dec): modern chart in the site's own lime + green colors */
+    .mmchart{background:var(--card)}
+    .mmchart h3{color:var(--ink)}
+    .mmchart .iconbtn{background:var(--soft);color:var(--dark);border:1px solid var(--line)}
     .mmchart .iconbtn:disabled{opacity:.35}
-    .mmchart .seg{background:#fff;border:1px solid #DBEAFE}
-    .mmchart .seg button.on{background:linear-gradient(135deg,#2563EB,#14B8A6);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.3)}
-    .mmchart .btn.ghost{color:#2563EB;border-color:#BFDBFE;background:#fff}
+    .mmchart .seg{background:var(--soft)}
+    .mmchart .seg button.on{background:var(--lime);color:var(--lime-ink);font-weight:600;box-shadow:none}
+    .mmchart .btn.ghost{color:var(--lime-ink);border-color:var(--line);background:var(--soft)}
     .mmh{display:grid;grid-template-columns:auto 1fr;column-gap:8px;margin-top:16px}
-    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:220px;text-align:right;font-size:10px;font-weight:600;color:#64748B;margin-top:16px;margin-bottom:-6px}
-    .mmplot{position:relative;height:220px;margin-top:22px;border-bottom:2px solid #CBD5E1}
-    .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed #DBEAFE}
+    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:220px;text-align:right;font-size:10px;font-weight:600;color:var(--muted);margin-top:16px;margin-bottom:-6px}
+    .mmplot{position:relative;height:220px;margin-top:22px;border-bottom:2px solid var(--line)}
+    .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
     .mmbars{position:absolute;inset:0 4px;display:flex;align-items:flex-end;gap:6px}
     .mmbar{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;background:none;border:0;padding:0;font:inherit;cursor:default}
     button.mmbar{cursor:pointer}
-    .mmbar i{display:block;width:100%;background:linear-gradient(180deg,#14B8A6 0%,#2563EB 100%);border-radius:8px 8px 3px 3px;box-shadow:0 4px 12px rgba(37,99,235,.22);transition:transform .15s,filter .15s}
+    .mmbar i{display:block;width:100%;background:linear-gradient(180deg,var(--lime) 0%,#8fd44f 100%);border-radius:8px 8px 3px 3px;box-shadow:0 4px 12px rgba(31,74,23,.12);transition:transform .15s,filter .15s}
     button.mmbar:hover i{filter:brightness(1.08);transform:translateY(-2px)}
-    .mmbar.extra{flex:.43}.mmbar.extra i{background:linear-gradient(180deg,#99F6E4,#5EEAD4);box-shadow:none}
-    .mmbar.now i{background:linear-gradient(180deg,#2DD4BF 0%,#1D4ED8 100%);box-shadow:0 6px 16px rgba(29,78,216,.35)}
+    .mmbar.extra{flex:.43}.mmbar.extra i{background:var(--lime-2);box-shadow:none}
+    .mmbar.now i{background:linear-gradient(180deg,#3f7a2a 0%,var(--dark) 100%);box-shadow:0 6px 16px rgba(31,74,23,.28)}
     .mmbar.future{opacity:.35}
     .mmbar i{position:relative}
-    .mmval{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:4px;font-style:normal;font-size:11px;font-weight:700;color:#1E3A8A;background:#fff;border:1px solid #DBEAFE;border-radius:8px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 3px rgba(37,99,235,.12)}
+    .mmval{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:4px;font-style:normal;font-size:11px;font-weight:700;color:var(--lime-ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.08)}
     @media (max-width:640px){.mmval{font-size:9px;padding:0 3px}}
-    .mmlabels{display:flex;gap:6px;padding:0 4px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#64748B;line-height:1.25;padding-top:6px;display:flex;flex-direction:column}
-    .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:#1D4ED8}.mmlabels small{font-size:9px;color:#94A3B8}
+    .mmlabels{display:flex;gap:6px;padding:0 4px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:var(--muted);line-height:1.25;padding-top:6px;display:flex;flex-direction:column}
+    .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:var(--dark)}.mmlabels small{font-size:9px;color:var(--muted)}
     .mmrow{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;margin-top:12px;border:1px solid rgba(128,128,128,.22);border-radius:12px;overflow:hidden}
     .mmcell{padding:0;border-right:1px solid rgba(128,128,128,.22);text-align:center;display:flex;flex-direction:column}.mmcell:last-child{border-right:0}
     .mmcell>.lbl{margin:0;padding:8px 6px;border-bottom:1px solid rgba(128,128,128,.22);background:rgba(128,128,128,.06)}
@@ -2557,6 +2561,7 @@ document.addEventListener('click', e => {
       render(); break;
     case 'hist': UI.hist = d.v; render(); break;
     case 'mm-metric': UI.mm.metric = d.v; render(); break;
+    case 'mm-cur': UI.mm.cur = d.v === 'usd' ? 'usd' : 'll'; try { localStorage.setItem('mm.cur', UI.mm.cur); } catch (e) {} render(); break;
     case 'mm-year': UI.mm.year = +d.v; render(); break;
     case 'mm-month': UI.mm.month = d.v; UI.mm.week = null; render(); break;
     case 'mm-week': UI.mm.week = { a: d.a, b: d.b }; render(); break;
