@@ -2088,7 +2088,7 @@ function mmChart() {
     : `<div class="row gap6" style="align-items:center"><button class="iconbtn sm" data-act="mm-year" data-v="${year - 1}" ${year - 1 < 2026 ? 'disabled' : ''} aria-label="Year before">◀</button><h3 style="margin:0">${title}</h3><button class="iconbtn sm" data-act="mm-year" data-v="${year + 1}" ${year + 1 > curY + 1 ? 'disabled' : ''} aria-label="Next year">▶</button></div>`;
   return `<section class="card span3 mmchart">
     <div class="row between">${head}</div>
-    <div class="row between mt8" style="flex-wrap:wrap;gap:8px"><div class="seg">${[['profit', '🟡 Profit'], ['n', '📦 Pieces'], ['ll', '💵 Sales']].map(([k, l]) => `<button data-act="mm-metric" data-v="${k}" class="${M === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="seg mmcur"><button data-act="mm-cur" data-v="ll" class="${mmUSD() ? '' : 'on'}">L.L</button><button data-act="mm-cur" data-v="usd" class="${mmUSD() ? 'on' : ''}">$ Dollar</button></div></div>
+    <div class="row between mt8 mmsw" style="flex-wrap:wrap;gap:8px"><div class="seg">${[['profit', '🟡 Profit'], ['n', '📦 Pieces'], ['ll', '💵 Sales']].map(([k, l]) => `<button data-act="mm-metric" data-v="${k}" class="${M === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="seg mmcur"><button data-act="mm-cur" data-v="ll" class="${mmUSD() ? '' : 'on'}">L.L</button><button data-act="mm-cur" data-v="usd" class="${mmUSD() ? 'on' : ''}">$ Dollar</button></div></div>
     <div class="mmh">
       <div class="mmaxis">${ticks.map(t => `<span>${fmt(M === 'n' ? Math.round(t) : t)}</span>`).join('')}</div>
       <div class="mmplot">${ticks.map((t, i) => `<i class="mmgrid" style="bottom:${(4 - i) * 25}%"></i>`).join('')}
@@ -2138,6 +2138,9 @@ function pageMyMonth() {
     .mmbar i{position:relative}
     .mmval{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:4px;font-style:normal;font-size:11px;font-weight:700;color:var(--lime-ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.08)}
     @media (max-width:640px){.mmval{font-size:9px;padding:0 3px}}
+    /* the user (1 Jan): on the phone the buttons fill the whole width, evenly */
+    @media (max-width:640px){.mmchart .mmsw{flex-direction:column;align-items:stretch}.mmchart .mmsw>.seg{display:flex;width:100%}.mmchart .mmsw>.seg button{flex:1;justify-content:center;text-align:center;padding-left:4px;padding-right:4px}
+      .mmcell{min-width:0}.mmcell>.lbl{font-size:11px;padding:8px 2px}.mmcell>b{word-break:break-word}}
     .mmlabels{display:flex;gap:6px;padding:0 4px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:var(--muted);line-height:1.25;padding-top:6px;display:flex;flex-direction:column}
     .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:var(--dark)}.mmlabels small{font-size:9px;color:var(--muted)}
     .mmrow{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;margin-top:12px;border:1px solid rgba(128,128,128,.22);border-radius:12px;overflow:hidden}
