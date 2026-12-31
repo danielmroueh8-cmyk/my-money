@@ -2088,7 +2088,7 @@ function mmChart() {
     <div class="mmh">
       <div class="mmaxis">${ticks.map(t => `<span>${fmt(M === 'n' ? Math.round(t) : t)}</span>`).join('')}</div>
       <div class="mmplot">${ticks.map((t, i) => `<i class="mmgrid" style="bottom:${(4 - i) * 25}%"></i>`).join('')}
-        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%"></i></${b.act ? 'button' : 'div'}>`).join('')}</div>
+        <div class="mmbars">${bars.map(b => `<${b.act ? 'button' : 'div'} class="mmbar${b.extra ? ' extra' : ''}${b.future ? ' future' : ''}${b.today ? ' now' : ''}" ${b.act || ''} title="${b.top} ${b.bot}: ${fmt(b.v)}"><i style="height:${b.future ? 0 : Math.min(100, b.v / max * 100)}%">${!b.future && b.v > 0 ? `<em class="mmval">${fmt(b.v)}</em>` : ''}</i></${b.act ? 'button' : 'div'}>`).join('')}</div>
       </div>
       <div></div>
       <div class="mmlabels">${bars.map(b => `<span class="${b.today ? 'now' : ''}" style="${b.extra ? 'flex:.43' : ''}"><b>${b.top}</b>${b.bot ? `<small>${b.bot}</small>` : ''}</span>`).join('')}</div>
@@ -2120,8 +2120,8 @@ function pageMyMonth() {
     .mmchart .seg button.on{background:linear-gradient(135deg,#2563EB,#14B8A6);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.3)}
     .mmchart .btn.ghost{color:#2563EB;border-color:#BFDBFE;background:#fff}
     .mmh{display:grid;grid-template-columns:auto 1fr;column-gap:8px;margin-top:16px}
-    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:220px;text-align:right;font-size:10px;font-weight:600;color:#64748B;margin-top:-6px;margin-bottom:-6px}
-    .mmplot{position:relative;height:220px;border-bottom:2px solid #CBD5E1}
+    .mmaxis{display:flex;flex-direction:column;justify-content:space-between;height:220px;text-align:right;font-size:10px;font-weight:600;color:#64748B;margin-top:16px;margin-bottom:-6px}
+    .mmplot{position:relative;height:220px;margin-top:22px;border-bottom:2px solid #CBD5E1}
     .mmgrid{position:absolute;left:0;right:0;border-top:1px dashed #DBEAFE}
     .mmbars{position:absolute;inset:0 4px;display:flex;align-items:flex-end;gap:6px}
     .mmbar{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;background:none;border:0;padding:0;font:inherit;cursor:default}
@@ -2131,6 +2131,9 @@ function pageMyMonth() {
     .mmbar.extra{flex:.43}.mmbar.extra i{background:linear-gradient(180deg,#99F6E4,#5EEAD4);box-shadow:none}
     .mmbar.now i{background:linear-gradient(180deg,#2DD4BF 0%,#1D4ED8 100%);box-shadow:0 6px 16px rgba(29,78,216,.35)}
     .mmbar.future{opacity:.35}
+    .mmbar i{position:relative}
+    .mmval{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:4px;font-style:normal;font-size:11px;font-weight:700;color:#1E3A8A;background:#fff;border:1px solid #DBEAFE;border-radius:8px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 3px rgba(37,99,235,.12)}
+    @media (max-width:640px){.mmval{font-size:9px;padding:0 3px}}
     .mmlabels{display:flex;gap:6px;padding:0 4px}.mmlabels span{flex:1;min-width:0;text-align:center;font-size:10px;color:#64748B;line-height:1.25;padding-top:6px;display:flex;flex-direction:column}
     .mmlabels b{font-weight:500}.mmlabels span.now b{font-weight:700;color:#1D4ED8}.mmlabels small{font-size:9px;color:#94A3B8}
     .mmrow{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;margin-top:12px;border:1px solid rgba(128,128,128,.22);border-radius:12px;overflow:hidden}
