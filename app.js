@@ -1187,10 +1187,7 @@ function pageOverview() {
       <div class="row gap" style="align-items:flex-end"><div class="big">${money(t.total)}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${other(t.total)}</span></div>
       ${acctTiles(t)}`}
       <div class="foot">
-        <div class="row gap wrap">
-          <button class="btn" data-act="transfer">${ic('swap', 16)} Move money</button>
-          <button class="btn" data-act="add-owe">${ic('hand', 16)} Paid for someone</button>
-        </div>
+        <div></div>
         <a class="round-arrow" href="#weeks" title="See all weeks">${ic('arrow', 26)}</a>
       </div>
     </section>
@@ -1466,11 +1463,11 @@ function loanCard(l) {
 function pageAccounts() {
   const t = totals();
   const hist = UI.hist;
-  const list = events().filter(e => hist === 'all' || e.fx.some(f => f.k.startsWith(hist + ':') || (hist === 'neo' && f.k.startsWith('neo.'))));
+  const list = events().filter(e => !e.type.startsWith('shop') && e.cat !== 'myshop').filter(e => hist === 'all' || e.fx.some(f => f.k.startsWith(hist + ':') || (hist === 'neo' && f.k.startsWith('neo.'))));
   const shown = list.slice(0, 60);
   return `<div class="page-head">
       <div><h2>Payments</h2><p>Your savings to move, and everything that went in and out.</p></div>
-      <div class="row gap"${S.settings.hideMoney ? ' hidden' : ''}><button class="btn ghost" data-act="countall">${ic('cash', 15)} Count all my money</button><button class="btn ghost" data-act="fix">${ic('edit', 15)} Fix a balance</button><button class="btn ghost" data-act="exchange">${ic('swap', 15)} Cash L.L ↔ $</button><button class="btn ghost" data-act="exchange" data-acct="whish">${ic('swap', 15)} Whish $ ↔ L.L</button><button class="btn dark" data-act="transfer">${ic('swap', 16)} Move money</button></div>
+      
     </div>
     <div class="grid3">
       ${S.settings.hideMoney ? '' : owedCard(true)}
@@ -1877,7 +1874,7 @@ function drawerCard() {
 function shopSellForm() {
   const items = SHOP().items;
   if (!items.length) return emptyBox('bag', 'Add your first item to start selling.', `<button class="btn sm mt8" data-act="shop-new">${ic('plus', 14)} New item</button>`);
-  const names = [...new Set(SHOP().sales.map(s => s.who))].slice(-12);
+  const names = SHOP_NAMES;   // the user (1 Jan): only these family names
   // the user (22 Dec): one person often takes many things: tap + on each, write the name once, press Sold once
   return `<form data-form="shopsell" class="sform" autocomplete="off">
     <label class="lbl">What did they take? <span class="muted sm">tap + for each piece</span></label>
@@ -1945,8 +1942,23 @@ function buyerRows(list) {
       <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.owes ? `<span class="neg">owes ${fLL(p.owes)}</span>` : 'all paid'}</span></div>
     </div>`).join('')}<div class="prow ptot"><div class="t"><b>Total · ${list.length} ${list.length === 1 ? 'person' : 'people'}</b><span>${sum(list, p => p.n)} pieces</span></div><div class="pamt"><b>${fLL(sum(list, p => p.ll))}</b><span>${sum(list, p => p.owes) ? `<span class="neg">owes ${fLL(sum(list, p => p.owes))}</span>` : 'all paid'}</span></div></div></div>`;
 }
+const SHOP_NAMES = ['Rida', 'Bilal', 'Hadi', 'Fatima', 'Siham', 'Ghadir', 'Zaynab'];
+// the user (1 Jan): profit goal = all the money you put in the shop yourself (it grows when you put more); all profit since the start
+function capGoalCard() {
+  const sh = SHOP(), own = sum(sh.buys.filter(b => b.acct !== 'shop'), b => toLL(+b.total, b.cur)); if (!own) return '';
+  const prof = sum(sh.sales, s => toLL(saleProfit(s), s.cur)), pct = Math.max(0, prof / own), done = prof >= own;
+  return `<section class="card" style="margin-bottom:18px"><div class="chead"><div class="ibox">⚖️</div><h3>Profit = my money</h3><span class="pill ${done ? 'pos' : ''}">${Math.floor(pct * 100)}%</span></div>
+    <div class="row between"><div class="bigfrac">${fLL(prof)}<span> / ${fLL(own)}</span></div><span class="muted sm">${done ? 'Done 🎉' : fLL(own - prof) + ' left'}</span></div>
+    <div class="bar"><i style="width:${Math.min(1, pct) * 100}%;background:${done ? '#7CC743' : '#F5A524'}"></i></div>
+    <p class="muted sm" style="margin:8px 0 0">All 🟡 profit since the start (${fUSD(Math.round(prof / rate() * 100) / 100)}) vs the money you put in the shop yourself (${fUSD(Math.round(own / rate() * 100) / 100)}).</p></section>`;
+}
+// the user (1 Jan): the Shop in 3 parts
+function shopTabs(owes) {
+  const t = UI.shopTab || 'main';
+  return `<style>.shoptabs{display:flex;width:100%;margin-bottom:16px}.shoptabs button{flex:1;justify-content:center;padding:10px 6px}</style><div class="seg shoptabs">${[['main', '🛒 Shop'], ['owes', '🤝 Family owes' + (owes.length ? ' · ' + owes.length : '')], ['items', '📦 My items']].map(([k, l]) => `<button data-act="shop-tab" data-v="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+}
 function pageShop() {
-  const sh = SHOP(), owes = shopOwes();
+  const sh = SHOP(), owes = shopOwes(), tab = UI.shopTab || 'main';
   const soldLL = sum(sh.sales, s => toLL(+s.total, s.cur));
   const profitLL = sum(sh.sales, s => toLL(saleProfit(s), s.cur));
   const stockLL = sum(sh.items, it => toLL(Math.max(0, shopStock(it.id)) * +it.cost, it.cur));
@@ -1991,6 +2003,7 @@ function pageShop() {
   }).join('');
   return `<div class="page-head"><div><h2>My Shop</h2><p>Your room market: what you have, what you sold, and who in the family still owes you.</p></div>
     <div class="row gap6"><a class="btn" href="#shopdays">${ic('calendar', 16)} Daily history</a><button class="btn dark" data-act="shop-new">${ic('plus', 16)} New item</button></div></div>
+  ${shopTabs(owes)}${tab !== 'main' ? '' : `
   ${lowItems.length ? `<div class="ci late" style="margin-bottom:14px"><div class="ibox" style="color:var(--red)">${ic('bag')}</div><div class="t"><b>Buy soon</b><span>${lowItems.map(it => `${esc(it.name)}: ${Math.max(0, shopStock(it.id))} left`).join(' · ')}</span></div></div>` : ''}
   <section class="card span3" style="margin-bottom:18px">
     <div class="stats shopstats">
@@ -2003,21 +2016,15 @@ function pageShop() {
   </section>
   ${drawerCard()}
   ${shopGoalCard()}
-  <div class="spend-grid">
-    <section class="card sticky"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>
-    <div style="display:grid;gap:18px">
-      <section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
-        ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
-        ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>
-      <section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
-        ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>
-      <section class="card"><div class="chead"><div class="ibox" style="color:#F76B15">🏆</div><h3>Best sellers ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</h3></div>
-        ${(() => { const b = shopBest(SPd.ps, SPd.pe); return b.length ? bestRows(b) : emptyBox('bag', 'Nothing sold in this period yet'); })()}</section>
-      <section class="card"><div class="chead"><div class="ibox">${ic('receipt')}</div><h3>Shop history</h3></div>
-        ${histRows || emptyBox('receipt', 'Nothing sold or bought yet')}</section>
-    </div>
-  </div>`;
+  ${capGoalCard()}
+  <section class="card"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>`}
+  ${tab !== 'owes' ? '' : `<section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
+    ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
+    ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>`}
+  ${tab !== 'items' ? '' : `<section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
+    ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>`}`;
 }
+
 
 /* ---------- Weeks ---------- */
 /* ---------- My month (the user, 31 Dec) ----------
@@ -2249,10 +2256,10 @@ function pageShopDays() {
     const ds = days[d], t = tot(ds);
     const rows = [...ds.sales.sort((a, b) => (b.ts || 0) - (a.ts || 0)).map(x => `<div class="tx"><div class="ibox" style="color:#7CC743">${ic('bag')}</div>
         <div class="t"><div>${x.qty}× ${esc(shopItem(x.item)?.name || '?')} · ${esc(x.who)}</div><div>${x.paidOn ? 'paid' : '<span class="neg">pay later</span>'}${+x.tip ? ' · tip ' + native(+x.tip, x.cur) : ''} · keep ${native(saleKeep(x) * x.qty, x.cur)} · profit ${native(saleProfit(x), x.cur)}</div></div>
-        <div class="amt pos">+${native(+x.total, x.cur)}</div></div>`),
+        <div class="amt pos">+${native(+x.total, x.cur)}</div><button class="iconbtn sm" data-act="shop-edit-sale" data-id="${x.id}" title="Edit">${ic('edit', 15)}</button><button class="iconbtn sm del" data-act="shop-del" data-kind="sale" data-id="${x.id}" title="Delete">${ic('trash', 15)}</button></div>`),
       ...ds.buys.map(b => `<div class="tx"><div class="ibox" style="color:#F76B15">${ic('plus')}</div>
         <div class="t"><div>Bought ${b.qty}× ${esc(shopItem(b.item)?.name || '?')}</div><div>from 🟢 money to buy stock again</div></div>
-        <div class="amt neg">-${native(+b.total, b.cur)}</div></div>`)].join('');
+        <div class="amt neg">-${native(+b.total, b.cur)}</div><button class="iconbtn sm del" data-act="shop-del" data-kind="buy" data-id="${b.id}" title="Delete">${ic('trash', 15)}</button></div>`)].join('');
     // the user (22 Dec): see how much every person paid me that day
     const ppl = {};
     for (const x of ds.sales) { const p = (ppl[(x.who || '').trim() || 'No name'] ||= { ll: 0, paid: 0, later: 0, n: 0, what: {} }), v = toLL(+x.total, x.cur); p.ll += v; p.n += +x.qty; if (x.paidOn) p.paid += v; else p.later += v; const nm = shopItem(x.item)?.name || '?'; p.what[nm] = (p.what[nm] || 0) + +x.qty; }
@@ -2565,6 +2572,7 @@ document.addEventListener('click', e => {
       render(); break;
     case 'hist': UI.hist = d.v; render(); break;
     case 'mm-metric': UI.mm.metric = d.v; render(); break;
+    case 'shop-tab': UI.shopTab = d.v; render(); window.scrollTo(0, 0); break;
     case 'mm-cur': UI.mm.cur = d.v === 'usd' ? 'usd' : 'll'; try { localStorage.setItem('mm.cur', UI.mm.cur); } catch (e) {} render(); break;
     case 'mm-year': UI.mm.year = +d.v; render(); break;
     case 'mm-month': UI.mm.month = d.v; UI.mm.week = null; render(); break;
