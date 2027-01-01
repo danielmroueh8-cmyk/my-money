@@ -1188,8 +1188,6 @@ function pageOverview() {
       ${acctTiles(t)}`}
       <div class="foot">
         <div class="row gap wrap">
-          <button class="btn dark" data-act="add-spend">${ic('minus', 16)} Spending</button>
-          <button class="btn lime" data-act="add-income">${ic('plus', 16)} Income</button>
           <button class="btn" data-act="transfer">${ic('swap', 16)} Move money</button>
           <button class="btn" data-act="add-owe">${ic('hand', 16)} Paid for someone</button>
         </div>
@@ -1197,37 +1195,7 @@ function pageOverview() {
       </div>
     </section>
 
-    ${!activeClients().length ? `<section class="card limecard">
-      <div class="row between"><span class="pill darkp">THIS WEEK</span><span class="sm" style="color:#3c5a2e">${fmtDM(WS)} – ${fmtDM(WE)}</span></div>
-      <div class="lbl mt">Came in this week</div>
-      <div class="big2">${money(w.inc)}</div>
-      <div class="tiles">
-        <div class="tile"><div class="lbl">Spent this week</div><b>${money(w.spent)}</b></div>
-        <div class="tile"><div class="lbl">Left this week</div><b>${money(w.left)}</b></div>
-      </div>
-    </section>` : ''}
-    <section class="card limecard"${!activeClients().length ? ' hidden' : ''}>
-      <div class="row between"><span class="pill darkp">THIS WEEK</span><span class="sm" style="color:#3c5a2e">${fmtDM(WS)} – ${fmtDM(WE)}</span></div>
-      <div class="lbl mt">Clients paid this week</div>
-      <div class="big2">${money(recvLL)}</div>
-      <div class="row gap6 wrap">
-        <span class="chip">${dueWeek.length ? `${paidN} of ${dueWeek.length} payments` : 'No payments due this week'}</span>
-        ${late ? `<span class="chip red">${late} late</span>` : ''}
-      </div>
-      <div class="tiles">
-        <div class="tile"><div class="lbl">Still to collect</div><b>${money(toCollect())}</b></div>
-        <div class="tile"><div class="lbl">Left this week</div><b>${money(w.left)}</b></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="chead"><div class="ibox">${ic('bag')}</div><h3>Spending</h3><span class="pill">This week</span></div>
-      ${w.spent ? `
-        ${donut(cats, w.spent, `<b>${money(w.spent)}</b><span class="sm muted">≈ ${other(w.spent)}</span>`)}
-        <div class="legend">${cats.slice(0, 6).map(c => `<div><i style="background:${c.color}"></i><span>${CAT[c.k]?.label}</span><span class="muted">${money(c.v)}</span></div>`).join('')}</div>`
-      : emptyBox('bag', 'No spending this week yet', `<button class="btn sm mt8" data-act="add-spend">${ic('plus', 14)} Add spending</button>`)}
-    </section>
-
+    <!-- the user (1 Jan): no week cards and no Spending card on Home -->
     <section class="card">
       <div class="chead"><div class="ibox">${ic('coins')}</div><h3>Earning</h3><span class="pill">This week</span></div>
       ${w.inc ? `
@@ -1247,7 +1215,6 @@ function pageOverview() {
     </section>
 
     ${limitCard()}
-    ${fridayCard()}
     ${mamaCard()}
     ${owedCard()}
     ${savingCard(t.b)}
@@ -1682,7 +1649,8 @@ const saleProfit = s => +s.total - saleKeep(s) * +s.qty;
 // the user (1 Jan): from 1 Jan a "pay later" sale gives NOTHING to the 🟢 capital until the customer pays;
 // when they pay, all of it goes in the drawer that day and "Split the drawer" takes the 🟢 out, like a normal sale
 const LATER_NEW = '2027-01-01';
-const newLater = s => s.cover === 'cash' && (s.date >= LATER_NEW || !!s.l2);
+// the user (1 Jan, later): back like before — pay later puts the 🟢 in the capital the day you sell
+const newLater = s => false;
 const laterWaiting = s => newLater(s) && !s.paidOn;
 const shopKeepLL = () => sum(SHOP().sales.filter(s => !laterWaiting(s)), s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(SHOP().buys.filter(b => b.acct === 'shop'), b => toLL(+b.total, b.cur));
 const lowOf = it => (it.low != null && it.low !== '' && +it.low >= 0 ? +it.low : -1);   // warn when this many or fewer are left; -1 = no warning (the user picks the items)
@@ -1932,7 +1900,7 @@ function shopSellForm() {
       <label class="achip"><input type="radio" name="acct" value="me"><span><i class="pdot" style="background:#F76B15"></i>🙋 For me</span></label>
     </div>
     <div class="hint">For me (or buyer <b>Daniel</b>) = you pay only the 🟢 capital from Cash, no profit. It counts as spending.</div>
-    <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = nothing goes to the 🟢 capital now. When they pay you, all of it goes to your drawer, then Split the drawer takes the 🟢 out.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
+    <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = the 🟢 comes out of your drawer now (to the capital). When they pay you, all of it goes to your drawer or Whish.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
     <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
     <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
   </form>`;
@@ -2031,7 +1999,7 @@ function pageShop() {
       <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${oneDrawer() ? `<br><b>${TODAY < drawerFrom() ? 'From ' + fmtDay(drawerFrom()) + ': ' : ''}One drawer</b> — everything you sell goes in your drawer (Cash). Press <b>Split the drawer</b>: the 🟢 goes out to the capital, the 🟡 profit stays in the drawer for you. Pay later: nothing goes to the 🟢 capital until they pay; then all of it goes in your drawer and you split it.` : `Your 🟡 profit stays in the shop: at the end of every ${S.settings.shopPlan?.weeks || 4} weeks you choose where it goes.`} Stock now (what you paid): ${fLL(stockLL)}.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${oneDrawer() ? `<br><b>${TODAY < drawerFrom() ? 'From ' + fmtDay(drawerFrom()) + ': ' : ''}One drawer</b> — everything you sell goes in your drawer (Cash). Press <b>Split the drawer</b>: the 🟢 goes out to the capital, the 🟡 profit stays in the drawer for you. Pay later: the 🟢 comes out of your drawer now; when they pay, all of it goes to your drawer (or Whish).` : `Your 🟡 profit stays in the shop: at the end of every ${S.settings.shopPlan?.weeks || 4} weeks you choose where it goes.`} Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   ${drawerCard()}
   ${shopGoalCard()}
