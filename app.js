@@ -679,7 +679,7 @@ function events() {
     if (x.cover !== 'cash' || x.date > TODAY) continue;
     const nm = (S.shop.items.find(i => i.id === x.item) || {}).name || '?', who = (x.who || '').trim() || 'someone';
     const one = x.date >= DR, out = one ? saleKeep(x) * +x.qty : +x.total;
-    add({ date: x.date, type: 'shoplend', title: one ? `Shop: 🟢 for ${who} (pay later) → capital` : `Shop: you paid for ${who} (pay later)`, sub: `${fmtDay(x.date)} · ${x.qty}× ${nm} · Cash`, amount: out, cur: x.cur, sign: -1, ts: x.ts || 0, acct: 'cash' }, walletEff('cash', x.cur, -out));
+    if (x.date < LATER_NEW) add({ date: x.date, type: 'shoplend', title: one ? `Shop: 🟢 for ${who} (pay later) → capital` : `Shop: you paid for ${who} (pay later)`, sub: `${fmtDay(x.date)} · ${x.qty}× ${nm} · Cash`, amount: out, cur: x.cur, sign: -1, ts: x.ts || 0, acct: 'cash' }, walletEff('cash', x.cur, -out));
     for (const p of x.parts || []) if (p.date <= TODAY) { const to = p.to || 'cash'; add({ date: p.date, type: 'shopback', title: `${who} paid you a part`, sub: `${fmtDay(p.date)} · ${x.qty}× ${nm} · ${acctOf(to)?.short || ''}`, amount: +p.amount, cur: x.cur, sign: 1, ts: p.ts || 0, acct: to }, backEff(to, x.cur, +p.amount)); }
     if (x.paidOn && x.paidOn <= TODAY && owedOf(x) > 0) {
       const to = x.back || 'cash';
@@ -1677,7 +1677,11 @@ const keepOf = it => (+it.keep > 0 ? +it.keep : round5k(+it.cost || 0, it.cur));
 const saleKeep = s => (+s.keepEach > 0 ? +s.keepEach : (shopItem(s.item) ? keepOf(shopItem(s.item)) : +s.costEach || 0));
 const saleProfit = s => +s.total - saleKeep(s) * +s.qty;
 // 🟢 money to buy stock again = keep-aside of every sale − what was bought with it (the user, 21 Dec: a new Rimas box takes 700,000 from 🟢 only)
-const shopKeepLL = () => sum(SHOP().sales, s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(SHOP().buys.filter(b => b.acct === 'shop'), b => toLL(+b.total, b.cur));
+// the user (1 Jan): from 1 Jan a "pay later" sale gives NOTHING to the 🟢 capital until the customer pays;
+// when they pay, all of it goes in the drawer that day and "Split the drawer" takes the 🟢 out, like a normal sale
+const LATER_NEW = '2027-01-01';
+const laterWaiting = s => s.cover === 'cash' && s.date >= LATER_NEW && !s.paidOn;
+const shopKeepLL = () => sum(SHOP().sales.filter(s => !laterWaiting(s)), s => toLL(saleKeep(s) * +s.qty, s.cur)) - sum(SHOP().buys.filter(b => b.acct === 'shop'), b => toLL(+b.total, b.cur));
 const lowOf = it => (it.low != null && it.low !== '' && +it.low >= 0 ? +it.low : -1);   // warn when this many or fewer are left; -1 = no warning (the user picks the items)
 const boxCostOf = it => (isBox(it) ? +it.boxPrice : +it.cost);
 // what sold best in a time range: per item pieces, money, profit
@@ -1875,7 +1879,7 @@ function shopBuyForm(it) {
 }
 // the drawer of one day: every sale of that day (paid now, or pay later that the user paid from Cash), tips included
 function drawerDay(d, all) {
-  const ss = SHOP().sales.filter(x => x.date === d && (d >= drawerFrom() ? x.paidOn && !x.cover : (x.paidOn || x.cover) && x.cover !== 'me'));
+  const ss = SHOP().sales.filter(x => d >= drawerFrom() ? (x.date === d && x.paidOn && !x.cover) || (x.cover === 'cash' && x.date >= LATER_NEW && x.paidOn === d && (x.back || 'cash') === 'cash') : x.date === d && (x.paidOn || x.cover) && x.cover !== 'me');
   const ll = sum(ss, x => toLL(+x.total, x.cur)), keep = sum(ss, x => toLL(saleKeep(x) * +x.qty, x.cur));
   return { d, n: sum(ss, x => +x.qty), ll, keep, profit: ll - keep, tip: sum(ss, x => toLL(+x.tip || 0, x.cur)) };
 }
@@ -1924,7 +1928,7 @@ function shopSellForm() {
       <label class="achip"><input type="radio" name="acct" value="me"><span><i class="pdot" style="background:#F76B15"></i>🙋 For me</span></label>
     </div>
     <div class="hint">For me (or buyer <b>Daniel</b>) = you pay only the 🟢 capital from Cash, no profit. It counts as spending.</div>
-    <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = the 🟢 comes out of your drawer now (to the capital). When they pay you, all of it goes to your drawer or Whish.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
+    <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = nothing goes to the 🟢 capital now. When they pay you, all of it goes to your drawer, then Split the drawer takes the 🟢 out.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
     <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
     <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
   </form>`;
@@ -2023,7 +2027,7 @@ function pageShop() {
       <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
       <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${oneDrawer() ? `<br><b>${TODAY < drawerFrom() ? 'From ' + fmtDay(drawerFrom()) + ': ' : ''}One drawer</b> — everything you sell goes in your drawer (Cash). Press <b>Split the drawer</b>: the 🟢 goes out to the capital, the 🟡 profit stays in the drawer for you. Pay later: the 🟢 comes out of your drawer now; when they pay, all of it goes to your drawer (or Whish).` : `Your 🟡 profit stays in the shop: at the end of every ${S.settings.shopPlan?.weeks || 4} weeks you choose where it goes.`} Stock now (what you paid): ${fLL(stockLL)}.</p>
+    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${oneDrawer() ? `<br><b>${TODAY < drawerFrom() ? 'From ' + fmtDay(drawerFrom()) + ': ' : ''}One drawer</b> — everything you sell goes in your drawer (Cash). Press <b>Split the drawer</b>: the 🟢 goes out to the capital, the 🟡 profit stays in the drawer for you. Pay later: nothing goes to the 🟢 capital until they pay; then all of it goes in your drawer and you split it.` : `Your 🟡 profit stays in the shop: at the end of every ${S.settings.shopPlan?.weeks || 4} weeks you choose where it goes.`} Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   ${drawerCard()}
   ${shopGoalCard()}
