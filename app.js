@@ -23,7 +23,6 @@ const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Dat
 const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
 const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
 const weekStart = s => addDays(s, -((toDate(s).getDay() - 5 + 7) % 7));   // the Friday on/before s (weeks run Fri → Thu)
-const nextThu = s => addDays(s, (4 - toDate(s).getDay() + 7) % 7);         // the Thursday on/after s
 const monthEnd = (ym, k) => { const [y, m] = ym.split('-').map(Number); return iso(new Date(y, m + k, 0, 12)); };
 const fmtDay = s => { const d = toDate(s); return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 const fmtDM = s => { const d = toDate(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
@@ -676,7 +675,7 @@ function events() {
   }
   for (const x of S.shop?.sales || []) if (x.cover === 'me' && x.date <= TODAY) {
     const nm = (S.shop.items.find(i => i.id === x.item) || {}).name || '?';
-    add({ date: x.date, type: 'spend', title: `From my shop: ${x.qty}× ${nm}`, sub: `${fmtDay(x.date)} · For me · 🟢 back to the capital · ${x.date >= ME_DRAWER ? 'Split the drawer' : 'Cash'}`, amount: +x.total, cur: x.cur, sign: -1, cat: 'myshop', ts: x.ts || 0, acct: 'cash' }, x.date >= ME_DRAWER ? [] : walletEff('cash', x.cur, -x.total));   // from 2 Jan the drawer split takes it from Cash
+    add({ date: x.date, type: 'spend', title: `From my shop: ${x.qty}× ${nm}`, sub: `${fmtDay(x.date)} · For me · 🟢 back to the capital · ${x.date >= ME_DRAWER ? 'drawer' : 'Cash'}`, amount: +x.total, cur: x.cur, sign: -1, cat: 'myshop', ts: x.ts || 0, acct: 'cash' }, x.date >= ME_DRAWER ? [] : walletEff('cash', x.cur, -x.total));   // from 2 Jan the drawer split takes it from Cash
   }
   for (const x of S.shop?.sales || []) {
     if (x.cover !== 'cash' || x.date > TODAY) continue;
@@ -767,8 +766,6 @@ function firstWeek() {
   return weekStart(sd && first < sd ? sd : first);
 }
 
-function toCollect() { return sum(allBoxes().filter(b => !b.paid), b => toLL(b.amount, b.cur)); }
-
 /* ---------- Neo savings parts ---------- */
 // the next money each client needs from you, most urgent first
 function clientNeeds() {
@@ -811,10 +808,10 @@ function potInfo(p, b) {
 /* =========================================================
    RENDER
    ========================================================= */
-const tabs = () => TABS.filter(([k]) => k !== 'accounts' && (k !== 'clients' || activeClients().length) && !(k === 'inout' && S.settings.hideMoney));   // the user (31 Dec): no In & Out (no more counting money)   // the user (30 Dec): no clients now → no Clients tab
-const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'My month']];
+const tabs = () => TABS.filter(([k]) => k !== 'clients' || activeClients().length);   // the user (31 Dec): no In & Out (no more counting money)   // the user (30 Dec): no clients now → no Clients tab
+const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['shop', 'Shop'], ['weeks', 'My month']];
 const UI = { hist: 'all', inout: 'spend', mm: { metric: 'profit', year: null, month: null, week: null, cur: (() => { try { return localStorage.getItem('mm.cur') === 'usd' ? 'usd' : 'll'; } catch (e) { return 'll'; } })() } };
-const route = () => { const h = location.hash.slice(1); return PAGES[h] && h !== 'accounts' ? h : 'overview'; };
+const route = () => { const h = location.hash.slice(1); return PAGES[h] ? h : 'overview'; };
 
 function render() {
   const p = route();
@@ -861,33 +858,11 @@ function emptyBox(icon, text, extra = '') {
 }
 
 /* ---------- Overview ---------- */
-// shown on Home until you sign in, so online sync is easy to find
-function syncBanner() {
-  if (CLOUD.status !== 'signedout') return '';
-  return `<div class="banner sync">
-    ${ic('cloud', 22)}
-    <div class="txt"><b>Sign in</b> to save your data online and use the same account on your phone and laptop.</div>
-    <button class="btn lime sm" data-act="signin">Sign in</button>
-  </div>`;
-}
 function signinForm() {
   return `<p class="muted" style="margin-top:0">Use the same email and password on your phone and laptop.</p>
     <label class="lbl">Email</label><input id="cl-mail" type="email" autocomplete="email">
     <label class="lbl">Password</label><input id="cl-pass" type="password" autocomplete="current-password">
     <div class="formbtns"><button class="btn" data-act="cloud-up">Create account</button><button class="btn dark" data-act="cloud-in">Sign in</button></div>`;
-}
-
-function pendingBanner() {
-  const lw = addDays(WS, -7);
-  if (lw < firstWeek() || S.weeks[lw]) return '';
-  const w = weekSum(lw);
-  if (w.left <= 0) return '';
-  return `<div class="banner">
-    ${ic('piggy', 22)}
-    <div class="txt">Last week (${fmtRange(lw)}) you have <b>${money(w.left)}</b> left. What do you want to do with it?</div>
-    <button class="btn lime sm" data-act="week" data-w="${lw}" data-c="save">Save in Neo</button>
-    <button class="btn ghost sm" data-act="week" data-w="${lw}" data-c="keep">Keep it</button>
-  </div>`;
 }
 
 function acctTiles(t) {
@@ -974,87 +949,6 @@ function plan() {
   const P = planOn(t);
   return next ? { ...P, nextFrom: next.from, nextPerDay: planOn(next.from).perDay } : P;
 }
-// the user (30 Dec): no more counting Cash/Whish. Every day: $0.87 from the daily income + that day's 🟡 shop profit − spending; the rest carries on
-const shopProfitOn = d => sum((S.shop?.sales || []).filter(x => x.paidOn === d && x.cover !== 'me'), x => toLL(saleProfit(x), x.cur));
-function dsAllowance(DS) {
-  const start = DS.from, perDay = Math.round(+DS.usd * rate());
-  if (TODAY < start) return { P: { perDay, fixed: true }, started: false, start, extraEarly: 0 };
-  const days = daysBetween(start, TODAY);
-  const spends = events().filter(e => e.type === 'spend' && e.date >= start);
-  const spentBefore = sum(spends.filter(e => e.date < TODAY), e => -e.ll), spentToday = sum(spends.filter(e => e.date === TODAY), e => -e.ll);
-  const incomes = events().filter(e => e.type === 'income' && !e.keep && e.date >= start);
-  let profBefore = 0; for (let d = start; d < TODAY; d = addDays(d, 1)) profBefore += shopProfitOn(d);
-  const profToday = shopProfitOn(TODAY), incToday = sum(incomes.filter(e => e.date === TODAY), e => e.ll);
-  const carried = days * perDay + profBefore + sum(incomes.filter(e => e.date < TODAY), e => e.ll) - spentBefore;
-  const today = carried + perDay + profToday + incToday;
-  return { P: { perDay, fixed: true }, ds: true, started: true, start, carried, profToday, extraToday: incToday, today, spentToday, left: today - spentToday };
-}
-function allowance() {
-  if (S.settings.dailySpend) return dsAllowance(S.settings.dailySpend);
-  const P = plan(), start = S.settings.allowStart || S.settings.saveStart || '2026-11-20';
-  if (TODAY < start) return { P, started: false, start, extraEarly: sum(events().filter(e => e.type === 'income' && !e.keep), e => e.ll) };
-  let given = 0;   // daily amounts from the start up to yesterday, each day with its own plan
-  for (let d = start; d < TODAY; d = addDays(d, 1)) given += planOn(d).perDay;
-  const perToday = planOn(TODAY).perDay;
-  const spends = events().filter(e => e.type === 'spend' && e.date >= start);
-  const spentBefore = sum(spends.filter(e => e.date < TODAY), e => -e.ll);
-  const spentToday = sum(spends.filter(e => e.date === TODAY), e => -e.ll);
-  // extra income (gift, delivery, work…) is added to your spending money
-  const incomes = events().filter(e => e.type === 'income' && !e.keep && (!S.settings.allowStart || e.date >= start));   // only from the start of the daily money
-  const extraBefore = sum(incomes.filter(e => e.date < TODAY), e => e.ll);
-  const extraToday = sum(incomes.filter(e => e.date === TODAY), e => e.ll);
-  // leftover you chose to move into savings
-  const moved = sum(S.transfers.filter(t => t.leftover && t.date <= TODAY), t => toLL(t.amount, t.cur));
-  const carried = given + extraBefore - spentBefore - moved;   // from earlier days (can be negative)
-  const today = carried + perToday + extraToday;
-  return { P: { ...P, perDay: perToday }, started: true, start, carried, extraToday, today, spentToday, left: today - spentToday };
-}
-function todayCard() {
-  const A = allowance(), P = A.P;
-  if (!A.started) {
-    return `<section class="card span3 todaycard">
-      <div class="tc-main"><div class="lbl">On ${fmtDay(A.start)} you can spend</div>
-        <div class="big2">${fLL(P.perDay + (A.extraEarly || 0))}</div>
-        <div class="sm muted">${fLL(P.perDay)} a day${A.extraEarly ? ` + <b class="pos">${fLL(A.extraEarly)}</b> extra income` : ''}. Starts <b style="color:var(--ink)">${fmtDay(A.start)}</b>; what you don't spend carries on to the next days.</div></div>
-      <div class="tc-tiles">
-        <div class="tile2"><div class="lbl">Money in each week</div><b>${fLL(P.incomeWeek)}</b></div>
-        <div class="tile2"><div class="lbl">Saving each week</div><b>${fUSD(P.saveWeekUSD)}</b></div>
-        <div class="tile2"><div class="lbl">Free each week</div><b>${fLL(P.freeWeek)}</b></div>
-      </div>
-    </section>`;
-  }
-  const pct = A.today > 0 ? Math.min(A.spentToday / A.today, 1) : 1;
-  const over = A.left < 0;
-  return `<section class="card span3 todaycard ${over ? 'over' : ''}">
-    <div class="tc-main">
-      <div class="lbl">Today you can spend</div>
-      <div class="big2 ${over ? 'neg' : ''}">${over ? '-' : ''}${fLL(Math.abs(A.left))} <span class="chip" style="background:var(--soft);vertical-align:middle">≈ ${fUSD(A.left / rate())}</span></div>
-      <div class="sm muted">${fLL(P.perDay)} for today ${A.carried >= 0 ? `+ <b class="pos">${fLL(A.carried)}</b> left from earlier days` : `− <b class="neg">${fLL(-A.carried)}</b> spent too much before`}${A.extraToday ? ` + <b class="pos">${fLL(A.extraToday)}</b> extra income today` : ''}</div>
-      ${P.nextFrom ? `<div class="sm mt8">From <b>${fmtDay(P.nextFrom)}</b>: <b>${fLL(P.nextPerDay)}</b> a day</div>` : ''}
-      <div class="bar"><i style="width:${pct * 100}%;background:${over ? 'var(--red)' : 'var(--dark)'}"></i></div>
-    </div>
-    <div class="tc-tiles">
-      <div class="tile2"><div class="lbl">Spent today</div><b>${fLL(A.spentToday)}</b></div>
-      <div class="tile2"><div class="lbl">Every day</div><b>${fLL(P.perDay)}</b></div>
-      <button class="btn dark" data-act="add-spend">${ic('minus', 16)} Add spending</button>
-    </div>
-  </section>`;
-}
-// first week of each month: offer to move last month's leftover into General savings
-function leftoverBanner() {
-  const A = allowance();
-  const wk = Math.round(daysBetween(weekStart(A.start), WS) / 7);   // weeks since the start
-  if (!A.started || wk === 0 || wk % 4 !== 0 || (S.leftoverAsked || {})[WS]) return '';
-  const extra = Math.floor(A.carried / 1000) * 1000;
-  if (extra < 50000 || !S.pots.find(p => p.id === 'general')) return '';
-  return `<div class="banner">
-    ${ic('piggy', 22)}
-    <div class="txt">New month (4 weeks)! You didn't spend <b>${fLL(extra)}</b> (≈ ${fUSD(extra / rate())}). Put it in General savings?</div>
-    <button class="btn lime sm" data-act="leftover-save" data-v="${extra}">Put in Neo</button>
-    <button class="btn ghost sm" data-act="leftover-skip">Not now</button>
-  </div>`;
-}
-
 // the user (29 Dec): take dollars first; what is missing comes from L.L (drawer 90,000 = $1, Whish 89,500 = $1)
 function takeUSD(from, usd) {
   const b = balances(), have = Math.max(0, Math.floor((b[from + ':USD'] || 0) * 100) / 100);
@@ -1064,7 +958,7 @@ function takeUSD(from, usd) {
 const mixFx = a => [...(+a.usdPart ? [{ k: a.from + ':USD', v: -a.usdPart }] : []), ...(+a.llPart ? [{ k: a.from + ':LL', v: -a.llPart }] : [])];
 const mixTxt = a => [+a.usdPart ? fUSD(+a.usdPart) : '', +a.llPart ? fLL(+a.llPart) : ''].filter(Boolean).join(' + ') + ' from ' + (acctOf(a.from)?.short || '?');
 // the user (29 Dec): $25 every 4 days into the "aside for Neo" box (not in the drawer); "I put it in Neo" fills General, then Fatima, then Bilal
-const asideUSD = () => { const A = S.settings.aside; return A ? Math.round((sum(A.takes || [], a => +a.usd) - sum(A.deps || [], d => +d.usd)) * 100) / 100 : 0; };
+const asideUSD = () => { const A = S.settings.aside; return A ? Math.round((sum(A.takes || [], a => +a.usd) + sum(A.held || [], h => +h.usd) - sum(A.deps || [], d => +d.usd)) * 100) / 100 : 0; };
 // the user (30 Dec): every calendar month alone — 10 × $20 spread inside the month (3, 6, 9 … last day)
 const monthOf = d => { const cs = d.slice(0, 8) + '01', [y, m] = d.split('-').map(Number), len = new Date(y, m, 0).getDate(); return { cs, ce: d.slice(0, 8) + String(len).padStart(2, '0'), len }; };
 function asideCycle(d = TODAY) {
@@ -1077,8 +971,10 @@ function asideCycle(d = TODAY) {
 }
 function asideSplit(usd, date) {
   const A = S.settings.aside, C = asideCycle(date), caps = A.caps || {}, done = {};
-  for (const dp of A.deps || []) if (dp.date >= C.cs && dp.date <= C.ce) for (const [k, v] of Object.entries(dp.parts || {})) done[k] = (done[k] || 0) + +v;
+  for (const dp of A.deps || []) if (dp.date >= C.cs && dp.date <= C.ce) for (const [k, v] of Object.entries(dp.parts || {})) done[k] = (done[k] || 0) + +v - +(dp.hp?.[k] || 0);
   const parts = {}; let left = usd;
+  // the user (2 Jan): money put aside already for a person (Fatima / Bilal) goes to their part first
+  for (const h of (A.held || []).filter(h => !h.moved)) for (const [k, v] of Object.entries(h.parts || {})) { const put = Math.min(+v, left); if (put > 0) { parts[k] = Math.round(((parts[k] || 0) + put) * 100) / 100; left -= put; } }
   for (const [k, cap] of Object.entries(caps)) { if (left <= 0) break; const room = Math.max(0, +cap - (done[k] || 0)), put = Math.min(room, left); if (put > 0) { parts[k] = Math.round(put * 100) / 100; left -= put; } }
   if (left > 0.004) parts.general = Math.round(((parts.general || 0) + left) * 100) / 100;   // more than $175: the rest goes to General
   return parts;
@@ -1086,11 +982,6 @@ function asideSplit(usd, date) {
 // the user (30 Dec): the round is 1 – 28 Jan, and each $25 is moved on the LAST day of its 4 days (4, 8 … 28 Jan)
 const asideOff = () => (S.settings.aside?.payAt === 'end' ? (+S.settings.aside.every || 4) - 1 : 0);
 const asideDay = (cs, i) => { const A = S.settings.aside; if (A.monthly) { const M = monthOf(cs); return addDays(M.cs, Math.min(M.len, Math.max(1, Math.round((i + 1) * M.len / (+A.times || 10)))) - 1); } return addDays(cs, i * (+A.every || 4) + asideOff()); };
-// the 7 dates of a 28-day round; the ones already done get ✓
-function asideDates(cs, took) {
-  const A = S.settings.aside;
-  return Array.from({ length: +A.times || 7 }, (_, i) => { const d = asideDay(cs, i); return i < took ? `<b class="pos">${fmtDM(d)} ✓</b>` : d === TODAY || (i === took && d < TODAY) ? `<b style="color:var(--ink)">${fmtDM(d)}</b>` : fmtDM(d); }).join(' · ');
-}
 function savingCard(b) {
   const A = S.settings.aside; if (!A) return S.pots.map(p => potCard(p, b)).join('');
   const box = asideUSD(), amt = +A.amount || 25, times = +A.times || 7;
@@ -1460,25 +1351,6 @@ function payHistCard() {
       </section>
 `;
 }
-function pageAccounts() {
-  const t = totals();
-  const hist = UI.hist;
-  const list = events().filter(e => !e.type.startsWith('shop') && e.cat !== 'myshop').filter(e => hist === 'all' || e.fx.some(f => f.k.startsWith(hist + ':') || (hist === 'neo' && f.k.startsWith('neo.'))));
-  const shown = list.slice(0, 60);
-  return `<div class="page-head">
-      <div><h2>Payments</h2><p>Your savings to move, and everything that went in and out.</p></div>
-      
-    </div>
-    <div class="grid3">
-      ${S.settings.hideMoney ? '' : owedCard(true)}
-      ${jarCard()}
-      ${savingCard(t.b)}
-      ${payoutCard(t.b)}
-    ${whishCard()}
-      ${payHistCard()}
-    </div>`;
-}
-
 /* ---------- In & Out ---------- */
 function acctChips(name, selected, keys = null) {
   const list = accts().filter(a => !keys || keys.includes(a.key));
@@ -1492,22 +1364,6 @@ function amountBlock(defCur = 'LL') {
     </div>
     <div class="quick q-ll">${[50000, 100000, 200000, 500000, 1000000].map(v => `<button type="button" class="chipbtn" data-act="quick" data-v="${v}">${v >= 1e6 ? v / 1e6 + 'M' : v / 1000 + 'k'}</button>`).join('')}</div>
     <div class="quick q-usd">${[5, 10, 20, 50, 100].map(v => `<button type="button" class="chipbtn" data-act="quick" data-v="${v}">$${v}</button>`).join('')}</div>`;
-}
-function spendForm() {
-  const def = EVERYDAY.includes(S.settings.acct.spend) ? S.settings.acct.spend : 'whish';
-  return `<form data-form="spend" class="sform" autocomplete="off">
-    ${amountBlock(def === 'cash' ? 'LL' : 'USD')}
-    <label class="lbl">Category</label>
-    <div class="cats">${CATS.map((c, i) => `<label class="cat"><input type="radio" name="cat" value="${c.id}" ${i ? '' : 'checked'}><span>${ic(c.icon)}${c.label}</span></label>`).join('')}</div>
-    <label class="lbl">Paid from</label>
-    ${acctChips('acct', def, EVERYDAY)}
-    <div class="two">
-      <div><label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required></div>
-      <div><label class="lbl">Note (optional)</label><input name="note" maxlength="60" placeholder="e.g. lunch"></div>
-    </div>
-    <div class="hint">Whish is in dollars — an amount in L.L is changed to $ at ${fLL(whishRate())} (Whish rate).</div>
-    <button class="btn dark wide">${ic('minus', 16)} Add spending</button>
-  </form>`;
 }
 function oweForm() {
   const def = EVERYDAY.includes(S.settings.acct.spend) ? S.settings.acct.spend : 'cash';
@@ -1533,21 +1389,6 @@ function mamaInfo() {
   const owes = (+M.carry || 0) + days * +M.daily - paid;   // the user (30 Dec): 75,000 a day from 31 Dec, the old days stay as they were
   const last = (M.pays || []).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
   return { M, days, paid, owes, last, daysOwed: Math.max(0, Math.round(owes / +M.daily)) };
-}
-// the user (28 Dec): matching every day is hard → count once a week (weeks Fri → Thu); the difference = small spending not written
-function fridayCard() {
-  const C = (S.settings.counts || {})[WS], b = balances();
-  if (C) {
-    const made = C.made || [], lost = sum(made.filter(m => m.delta < 0), m => toLL(-m.delta, m.cur)), extra = sum(made.filter(m => m.delta > 0), m => toLL(m.delta, m.cur));
-    return `<section class="card fricount"><div class="chead"><div class="ibox">🧮</div><h3>Weekly count</h3><span class="pill pos">✓ ${fmtDay(C.date)}</span></div>
-      <p class="muted sm" style="margin:0">${made.length ? (lost ? `Small spending not written: <b class="neg">${fLL(lost)}</b>. ` : '') + (extra ? `Extra money: <b class="pos">${fLL(extra)}</b>. ` : '') : 'Everything matched ✓ '}Next count: ${fmtDay(addDays(WS, 7))}. <button class="link sm" data-act="fricount-undo">Undo</button></p></section>`;
-  }
-  const row = (key, lbl, cur) => `<div><label class="lbl">${lbl}</label><input name="c_${key}" type="number" step="any" placeholder="site: ${native(b[key] || 0, cur)}"></div>`;
-  return `<section class="card fricount"><div class="chead"><div class="ibox">🧮</div><h3>Friday count</h3><span class="pill">week ${fmtDM(WS)} – ${fmtDM(addDays(WS, 6))}</span></div>
-    <form data-form="fricount" class="sform" autocomplete="off">
-      <p class="muted sm" style="margin:0 0 8px">Count what you really have and write it. The difference is saved as "Small spending (not written)". Leave a box empty to skip it.</p>
-      <div class="two">${row('cash:LL', 'Cash (L.L)', 'LL')}${row('cash:USD', 'Cash ($)', 'USD')}${row('whish:USD', 'Whish ($)', 'USD')}</div>
-      <button class="btn dark wide" style="margin-top:12px">${ic('check', 16)} Save my count</button></form></section>`;
 }
 function mamaCard() {
   const I = mamaInfo(); if (!I) return '';
@@ -1575,58 +1416,6 @@ function owedCard(always = false) {
     ${open.length ? `<div class="items">${rows}</div>` : emptyBox('hand', 'Nobody owes you money.', `<button class="btn sm mt8" data-act="add-owe">${ic('plus', 14)} Paid for someone</button>`)}
   </section>`;
 }
-function incomeForm() {
-  return `<form data-form="income" class="sform" autocomplete="off">
-    <label class="lbl">Type</label>
-    <div class="cats">${INCS.map((c, i) => `<label class="cat"><input type="radio" name="type" value="${c.id}" ${i ? '' : 'checked'}><span>${ic(c.icon)}${c.label}</span></label>`).join('')}</div>
-    <label class="lbl">What is it?</label>
-    <input name="what" maxlength="60" placeholder="e.g. birthday gift from my uncle" required>
-    ${amountBlock('LL')}
-    <label class="lbl">Went to</label>
-    ${acctChips('acct', EVERYDAY.includes(S.settings.acct.income) ? S.settings.acct.income : 'cash', EVERYDAY)}
-    <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
-    <label class="lbl">Add to my daily spending money?</label>
-    <div class="cats two"><label class="cat"><input type="radio" name="forSpend" value="yes" checked><span>${ic('check')}Yes, I can spend it</span></label><label class="cat"><input type="radio" name="forSpend" value="no"><span>${ic('piggy')}No, keep it</span></label></div>
-    <button class="btn lime wide">${ic('plus', 16)} Add income</button>
-  </form>`;
-}
-
-function pageInOut() {
-  const w = weekSum(WS);
-  const cats = Object.entries(w.cat).sort((a, b) => b[1] - a[1]);
-  const entries = events().filter(e => e.type === 'spend' || e.type === 'income');
-  const groups = {};
-  for (const e of entries) (groups[weekStart(e.date)] ||= []).push(e);
-  const extra = sum(w.list.filter(e => e.type === 'income'), e => e.ll);
-  const isSpend = UI.inout === 'spend';
-  return `<div class="page-head"><div><h2>In & Out</h2><p>Write down what you spend and any extra money you get.</p></div>${currencySeg()}</div>
-  <div class="spend-grid">
-    <section class="card sticky">
-      <div class="seg full"><button data-act="inout" data-v="spend" class="${isSpend ? 'on' : ''}">${ic('minus', 15)} Spending</button><button data-act="inout" data-v="income" class="${isSpend ? '' : 'on'}">${ic('plus', 15)} Extra income</button></div>
-      <div style="margin-top:18px">${isSpend ? spendForm() : incomeForm()}</div>
-    </section>
-    <div style="display:grid;gap:18px">
-      <div class="grid2">
-        <section class="card">
-          <div class="chead"><div class="ibox">${ic('bag')}</div><h3>Spent this week</h3><b>${money(w.spent)}</b></div>
-          ${cats.length ? `<div class="catbars">${cats.map(([k, v]) => `<div class="src"><div class="row between"><span class="row gap6" style="color:${CAT[k].color === '#A3A39E' ? '#666' : CAT[k].color}">${ic(CAT[k].icon, 16)}<span style="color:var(--ink)">${CAT[k].label}</span></span><span class="muted">${money(v)} · ${Math.round(v / w.spent * 100)}%</span></div><div class="bar-bg"><i style="width:${v / cats[0][1] * 100}%;background:${CAT[k].color}"></i></div></div>`).join('')}</div>`
-            : emptyBox('bag', 'Nothing spent this week')}
-        </section>
-        <section class="card">
-          <div class="chead"><div class="ibox">${ic('gift')}</div><h3>Extra income this week</h3><b>${money(extra)}</b></div>
-          ${extra ? `<div class="catbars">${INCS.map(c => ({ c, v: sum(w.list.filter(e => e.type === 'income' && e.inc === c.id), e => e.ll) })).filter(x => x.v).map(({ c, v }) => `<div class="src"><div class="row between"><span class="row gap6" style="color:${c.color}">${ic(c.icon, 16)}<span style="color:var(--ink)">${c.label}</span></span><span class="muted">${money(v)}</span></div><div class="bar-bg"><i style="width:${v / extra * 100}%;background:${c.color}"></i></div></div>`).join('')}</div>`
-            : emptyBox('gift', 'No extra income this week')}
-        </section>
-      </div>
-      <section class="card">
-        <div class="chead"><div class="ibox">${ic('receipt')}</div><h3>Everything you wrote</h3></div>
-        ${entries.length ? Object.entries(groups).map(([ws, list]) => `<div class="wkgroup"><h4><span>${fmtRange(ws)}</span></h4>${list.map(e => txRow(e, true)).join('')}</div>`).join('')
-          : emptyBox('receipt', 'Nothing saved yet')}
-      </section>
-    </div>
-  </div>`;
-}
-
 /* ---------- My Shop (room market for the family) ---------- */
 // S.shop.items: { id, name, cur, cost, price } (one piece) · buys: { id, date, item, qty, total, cur, acct } · sales: { id, date, item, qty, total, cur, costEach, who, paidOn, acct }
 const SHOP = () => (S.shop ||= { items: [], buys: [], sales: [] });
@@ -1637,10 +1426,6 @@ const round5k = (c, cur = 'LL') => (cur === 'USD' ? Math.round(c * 2) / 2 : Math
 const keepOf = it => (+it.keep > 0 ? +it.keep : round5k(+it.cost || 0, it.cur));
 const saleKeep = s => (+s.keepEach > 0 ? +s.keepEach : (shopItem(s.item) ? keepOf(shopItem(s.item)) : +s.costEach || 0));
 const saleProfit = s => +s.total - saleKeep(s) * +s.qty;
-// 🟢 money to buy stock again = keep-aside of every sale − what was bought with it (the user, 21 Dec: a new Rimas box takes 700,000 from 🟢 only)
-// the user (1 Jan): from 1 Jan a "pay later" sale gives NOTHING to the 🟢 capital until the customer pays;
-// when they pay, all of it goes in the drawer that day and "Split the drawer" takes the 🟢 out, like a normal sale
-const LATER_NEW = '2027-01-01';
 // the user (1 Jan, later): back like before — pay later puts the 🟢 in the capital the day you sell
 const newLater = s => false;
 const laterWaiting = s => newLater(s) && !s.paidOn;
@@ -1667,17 +1452,6 @@ function stockGoal() {
   const profitLL = sum(SHOP().sales.filter(s => s.date >= (g.from || '0')), s => toLL(saleProfit(s), s.cur));
   const usd = profitLL / rate();
   return { ...g, target: +g.target, ll, profitLL, usd, pct: Math.min(1, usd / +g.target), left: Math.max(0, +g.target - usd), reached: usd >= +g.target - 0.004 };
-}
-const goalSplit = G => (+G.clients > 0 ? `${fUSD(+G.clients)} → Neo · Client payments (Fatima) and ${fUSD(G.target - G.clients)} → Neo · General savings` : `all ${fUSD(G.target)} → Neo · General savings`);
-function goalCard() {
-  const G = stockGoal(); if (!G) return '';
-  if (G.doneOn) return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Stock money goal</h3><span class="pill">Done ✓</span></div>
-    <p class="muted sm" style="margin:0">On ${fmtDay(G.doneOn)} you moved ${fUSD(G.target)} to Neo (${goalSplit(G)}). Your profit goes to Cash every 2 weeks again. <button class="link sm" data-act="goal-undo">Undo</button></p></section>`;
-  return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Get back the stock money</h3><span class="pill">${Math.floor(G.pct * 100)}%</span></div>
-    <div class="row between"><div class="bigfrac">${fUSD(Math.floor(G.usd * 100) / 100)}<span> / ${fUSD(G.target)}</span></div><span class="muted sm">${fLL(G.profitLL)}</span></div>
-    <div class="bar"><i style="width:${G.pct * 100}%;background:#F5A524"></i></div>
-    <p class="muted sm" style="margin:8px 0 0">🟡 Your shop profit (at ${fLL(rate())} = $1) stays here until it reaches <b>${fUSD(G.target)}</b>. ${G.reached ? '<b class="pos">You reached it!</b> Move it to Neo now:' : `<b>${fUSD(Math.ceil(G.left * 100) / 100)}</b> left. Nothing is moved until you do it.`} Then ${goalSplit(G)}.</p>
-    ${G.reached ? `<button class="btn lime wide" style="margin-top:12px" data-act="goal-move">${ic('check', 16)} I moved ${fUSD(G.target)} to Neo</button>` : ''}</section>`;
 }
 // the user (28 Dec): 18 – 31 Dec is one period (its profit went to Neo with the $150), then 4-week periods from 1 Jan
 function shopPerOf(d) {
@@ -1714,7 +1488,7 @@ function shopGoalCard() {
     ${wait}
     <div class="row between"><div class="bigfrac">${fUSD(Math.floor(I.usd * 100) / 100)}<span> / ${fUSD(I.goal)}</span></div><span class="muted sm">${fLL(I.ll)}</span></div>
     <div class="bar"><i style="width:${Math.min(1, I.pct) * 100}%;background:#F5A524"></i></div>
-    <p class="muted sm" style="margin:8px 0 0">${I.pct >= 1 ? '<b class="pos">Goal reached 🎉</b> Keep going — it can go over 100%.' : `<b>${fUSD(Math.ceil((I.goal - I.usd) * 100) / 100)}</b> left.`} ${left > 0 ? left + ' day' + (left === 1 ? '' : 's') + ' left.' : 'Last day.'} ${oneDrawer() ? 'Your 🟡 profit is already in your drawer (Cash) — this only counts it.' : `Nothing moves by itself: when the ${Pl.weeks} weeks end you choose where the profit goes.`}</p>
+    <p class="muted sm" style="margin:8px 0 0">${I.pct >= 1 ? '<b class="pos">Goal reached 🎉</b> Keep going — it can go over 100%.' : `<b>${fUSD(Math.ceil((I.goal - I.usd) * 100) / 100)}</b> left.`} ${left > 0 ? left + ' day' + (left === 1 ? '' : 's') + ' left.' : 'Last day.'} ${oneDrawer() ? '' : `Nothing moves by itself: when the ${Pl.weeks} weeks end you choose where the profit goes.`}</p>
   </section>`;
 }
 function shopPerCard() {
@@ -1726,15 +1500,6 @@ function shopPerCard() {
   return `<section class="card" style="margin-top:18px"><div class="chead"><div class="ibox">🏪</div><h3>Shop profit · every month</h3><span class="pill">goal ${fUSD(+Pl.goal)}</span></div>
     <div class="items">${rows}<div class="ci"><div class="t"><b>${fmtDM(Pl.oldFrom)} – ${fmtDM(addDays(Pl.from, -1))}</b><span>→ Neo (stock money back, with your ${fUSD(150)}) ✓</span></div></div></div></section>`;
 }
-function shopProfitPeriods() {
-  const n = Math.max(1, +S.settings.savePeriodWeeks || 1), len = 7 * n, anchor = weekStart(S.settings.saveStart || '2026-11-20');
-  const by = {};
-  for (const x of S.shop?.sales || []) {
-    const k = Math.floor(daysBetween(anchor, x.date) / len), ps = addDays(anchor, k * len);
-    (by[ps] ||= { ps, pe: addDays(ps, len - 1), pay: addDays(ps, len), ll: 0 }).ll += toLL(saleProfit(x), x.cur);
-  }
-  return Object.values(by).sort((a, b) => a.ps.localeCompare(b.ps));
-}
 // price of q pieces, using the offer (e.g. 2 for 90,000) for each full group
 const saleTotal = (it, q) => (+it.dealQty > 1 && +it.dealPrice > 0 ? Math.floor(q / it.dealQty) * +it.dealPrice + (q % it.dealQty) * +it.price : q * +it.price);
 const partsOf = s => sum(s.parts || [], p => +p.amount);
@@ -1744,12 +1509,6 @@ const shopOwes = () => {
   for (const s of SHOP().sales.filter(s => !s.paidOn)) (by[s.who] ||= []).push(s);
   return Object.entries(by).map(([who, list]) => ({ who, list, ll: sum(list, s => toLL(owedOf(s), s.cur)), paidPart: sum(list, s => toLL(partsOf(s), s.cur)), days: Math.max(0, daysBetween(list.map(s => s.date).sort()[0], TODAY)) })).sort((a, b) => b.days - a.days || b.ll - a.ll);
 };
-const payChips = (name, withLater, withNone) => `<div class="achips">
-  <label class="achip"><input type="radio" name="${name}" value="cash" checked><span><i class="pdot" style="background:#2BB5A0"></i>Cash</span></label>
-  <label class="achip"><input type="radio" name="${name}" value="whish"><span><i class="pdot" style="background:#A970FF"></i>Whish</span></label>
-  ${withLater ? `<label class="achip"><input type="radio" name="${name}" value="later"><span><i class="pdot" style="background:#F5A524"></i>Pay later</span></label>` : ''}
-  ${withNone ? `<label class="achip"><input type="radio" name="${name}" value="none"><span><i class="pdot" style="background:#A3A39E"></i>Already paid before</span></label>` : ''}
-</div>`;
 const curSeg = (cur = 'LL') => `<div class="seg"><label><input type="radio" name="cur" value="LL" ${cur === 'LL' ? 'checked' : ''}><span>L.L</span></label><label><input type="radio" name="cur" value="USD" ${cur === 'USD' ? 'checked' : ''}><span>$</span></label></div>`;
 
 // what one piece costs: from the box price when the item is bought in boxes
@@ -1767,6 +1526,7 @@ function shopItemForm(it) {
     <input type="hidden" name="id" value="${it ? it.id : ''}">
     <label class="lbl">Item name</label>
     <input name="name" maxlength="40" placeholder="e.g. Marlboro Gold" value="${esc(it?.name || '')}" required>
+    <label class="lbl">Type</label><select name="group">${[['smoke', '🚬 Smoking'], ['snack', '🍪 Snacks'], ['drink', '🥤 Drinks'], ['hot', '☕ Tea & coffee'], ['other', '🧺 Other']].map(([k, t]) => `<option value="${k}" ${(it ? itemGroup(it) : 'snack') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <label class="lbl">Money</label>${curSeg(it?.cur || 'LL')}
     <label class="lbl">How do you buy it?</label>
     <div class="cats two"><label class="cat"><input type="radio" name="mode" value="box" ${box ? 'checked' : ''}><span>${ic('bag')}In a box / pack</span></label><label class="cat"><input type="radio" name="mode" value="one" ${box ? '' : 'checked'}><span>${ic('plus')}One by one</span></label></div>
@@ -1856,22 +1616,6 @@ function drawerDay(d, all) {
 const splitOn = () => !!S.settings.splitFrom;
 const splitRec = d => (S.settings.splitDone || {})[d];
 const splitDone = d => { const r = splitRec(d); return r === true || (!!r && drawerDay(d, true).ll <= r.ll + 0.5); };
-// what is still in the drawer for that day (after an earlier split)
-function drawerLeft(d) { const t = drawerDay(d, true), r = splitRec(d); if (!r || r === true) return r === true ? { ...t, n: 0, ll: 0, keep: 0, profit: 0, tip: 0 } : t; return { ...t, n: Math.max(0, t.n - r.n), ll: t.ll - r.ll, keep: t.keep - r.keep, profit: t.profit - r.profit, tip: t.tip - (r.tip || 0), part: true }; }
-function drawerCard() {
-  const from = S.settings.splitFrom; if (!from) return '';
-  if (TODAY < from) return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3></div><p class="muted sm" style="margin:0">Starts on ${fmtDay(from)}. Put all the money you sell for in the drawer; this tells you how much is 🟢 and how much is 🟡.</p></section>`;
-  // the user (28 Dec): every day not split yet goes in ONE total
-  const days = []; for (let d = from; d <= TODAY; d = addDays(d, 1)) { const t = drawerLeft(d); if (t.ll > 0) days.push(t); }
-  const nd = days.some(t => t.d >= drawerFrom());
-  const T = { n: sum(days, t => t.n), ll: sum(days, t => t.ll), keep: sum(days, t => t.keep), profit: sum(days, t => t.profit), tip: sum(days, t => t.tip) };
-  const when = !days.length ? '' : days.length === 1 ? (days[0].d === TODAY ? 'Today' : fmtDay(days[0].d)) : `${fmtDM(days[0].d)} – ${fmtDM(days[days.length - 1].d)} · ${days.length} days`;
-  return `<section class="card drawer"><div class="chead"><div class="ibox">🧺</div><h3>Split the drawer</h3>${days.length ? `<span class="pill">${when}</span>` : ''}</div>
-    ${days.length ? `<div class="dday"><div class="dtop"><b>Not split yet</b><span class="muted sm">${T.n} sold · in the drawer <b style="color:var(--ink)">${fLL(T.ll)}</b></span></div>
-      <div class="dsplit"><div class="side keep"><span class="muted sm">${nd ? '🟢 Take out → capital' : '🟢 Put aside to buy stock'}</span><b>${fLL(T.keep)}</b></div><div class="side prof"><span class="muted sm">${nd ? '🟡 Stays in the drawer (yours)' : '🟡 Put to profit'}</span><b class="pos">${fLL(T.profit)}</b>${T.tip ? `<span class="muted sm">with tip ${fLL(T.tip)}</span>` : ''}</div></div>
-      <button class="btn lime wide" data-act="split-done" data-d="all">${ic('check', 16)} I split it</button></div>` : '<p class="muted sm" style="margin:0">All split ✓ — nothing new in the drawer.</p>'}
-  </section>`;
-}
 function shopSellForm() {
   const items = SHOP().items;
   if (!items.length) return emptyBox('bag', 'Add your first item to start selling.', `<button class="btn sm mt8" data-act="shop-new">${ic('plus', 14)} New item</button>`);
@@ -1935,15 +1679,8 @@ function shopBuyers() {
   }
   return Object.values(ppl).sort((x, y) => y.ll - x.ll);
 }
-function buyerRows(list) {
-  const SPd = shopPer();
-  return `<div class="people">${list.map(p => `<div class="prow">
-      <div class="t"><b>${esc(p.who)}</b><span>${p.n} ${p.n === 1 ? "piece" : "pieces"} · last ${fmtDM(p.last)} · ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}: ${fLL(p.p2)}</span></div>
-      <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.owes ? `<span class="neg">owes ${fLL(p.owes)}</span>` : 'all paid'}</span></div>
-    </div>`).join('')}<div class="prow ptot"><div class="t"><b>Total · ${list.length} ${list.length === 1 ? 'person' : 'people'}</b><span>${sum(list, p => p.n)} pieces</span></div><div class="pamt"><b>${fLL(sum(list, p => p.ll))}</b><span>${sum(list, p => p.owes) ? `<span class="neg">owes ${fLL(sum(list, p => p.owes))}</span>` : 'all paid'}</span></div></div></div>`;
-}
 const SMOKE_WORDS = ['cedars', 'marlboro', "mu'assel", 'muassel', 'cigar', 'tobacco', 'winston', 'gitanes', 'kent', 'davidoff', 'vape', 'shisha', 'argileh'];
-const isSmoke = it => SMOKE_WORDS.some(w => (it.name || '').toLowerCase().includes(w));
+const isSmoke = it => it.group ? it.group === 'smoke' : SMOKE_WORDS.some(w => (it.name || '').toLowerCase().includes(w));
 // the user (2 Jan): My items in groups (by the name; a new item goes in Other until its word is added here)
 const ITEM_GROUPS = [
   ['smoke', '🚬 Smoking', null],
@@ -1951,7 +1688,7 @@ const ITEM_GROUPS = [
   ['drink', '🥤 Drinks', ['juice', '7 up', '7up', 'kokteel', 'cocktail', 'cola', 'pepsi', 'water', 'drink']],
   ['snack', '🍪 Snacks', ['rimas', 'halley', 'noodel', 'noodle', 'wefer', 'wafer', 'potato', 'bezzer', 'chips', 'cake']],
 ];
-const itemGroup = it => { if (isSmoke(it)) return 'smoke'; const n = (it.name || '').toLowerCase(); for (const [k, , W] of ITEM_GROUPS) if (W && W.some(w => n.includes(w))) return k; return 'other'; };
+const itemGroup = it => { if (it.group) return it.group; if (isSmoke(it)) return 'smoke'; const n = (it.name || '').toLowerCase(); for (const [k, , W] of ITEM_GROUPS) if (W && W.some(w => n.includes(w))) return k; return 'other'; };
 const SHOP_NAMES = ['Rida', 'Bilal', 'Hadi', 'Fatima', 'Siham', 'Ghadir', 'Zaynab'];
 // the user (1 Jan): profit goal = all the money you put in the shop yourself (it grows when you put more); all profit since the start
 function capGoalCard() {
@@ -2043,14 +1780,13 @@ function pageShop() {
   return `<div class="page-head"><div><h2>My Shop</h2><p>Your room market: what you have, what you sold, and who in the family still owes you.</p></div>
     </div>
   ${shopTabs(owes)}${tab !== 'main' ? '' : `
-  ${lowItems.length ? `<div class="ci late" style="margin-bottom:14px"><div class="ibox" style="color:var(--red)">${ic('bag')}</div><div class="t"><b>Buy soon</b><span>${lowItems.map(it => `${esc(it.name)}: ${Math.max(0, shopStock(it.id))} left`).join(' · ')}</span></div></div>` : ''}
+  ${lowItems.length ? `<div class="ci" style="margin-bottom:14px;background:#FFF6E5;border-color:#F8DDA6"><div class="ibox" style="color:#F5A524">${ic('bag')}</div><div class="t"><b>Buy soon</b><span style="color:#B7791F">${lowItems.map(it => `${esc(it.name)}: ${Math.max(0, shopStock(it.id))} left`).join(' · ')}</span></div></div>` : ''}
   <section class="card span3" style="margin-bottom:18px">
     <div class="stats shopstats">
       <div class="side keep"><span class="muted sm">🟢 Money to buy stock again</span><b>${fLL(keepLL)}</b></div>
       <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
     </div>
   </section>
-  ${drawerCard()}
   ${shopGoalCard()}
   <section class="card"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>`}
   ${tab !== 'owes' ? '' : `<section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
@@ -2210,25 +1946,6 @@ function pageWeeks() {
   </div>
   ${summaryBlock()}
   ${shopPerCard()}`;
-}
-
-function weekRow(w) {
-  const ended = w.we < TODAY, d = S.weeks[w.ws];
-  let dec;
-  if (!ended) dec = `<span class="tag now">In progress</span>`;
-  else if (d) {
-    const tr = d.tid && S.transfers.find(x => x.id === d.tid);
-    dec = `<span class="tag ${d.choice}">${d.choice === 'save' ? (tr ? `Saved ${native(tr.amount, tr.cur)} → ${esc(acctOf(tr.to)?.short || 'Neo')}` : 'Saved') : 'Kept'}</span><button class="link sm" data-act="unweek" data-w="${w.ws}">Change</button>`;
-  } else if (w.left > 0) dec = `<button class="btn lime sm" data-act="week" data-w="${w.ws}" data-c="save">${ic('piggy', 15)} Save in Neo</button><button class="btn ghost sm" data-act="week" data-w="${w.ws}" data-c="keep">Keep it</button>`;
-  else dec = `<span class="tag">Nothing left</span>`;
-  return `<div class="wk">
-    <div><b>${fmtDM(w.ws)} – ${fmtDM(w.we)}</b><div class="lbl">${w.ws <= TODAY && TODAY <= w.we ? 'These 2 weeks' : '2 weeks · Fri → Thu'}</div></div>
-    <div><div class="lbl">Money in</div><b class="pos">+${money(w.inc)}</b></div>
-    <div><div class="lbl">Spent</div><b class="${w.spent ? 'neg' : ''}">${w.spent ? '-' + money(w.spent) : money(0)}</b></div>
-    <div><div class="lbl">Given to clients</div><b>${w.lent ? '-' + money(w.lent) : money(0)}</b></div>
-    <div><div class="lbl">Left</div><b class="${w.left < 0 ? 'neg' : ''}">${money(w.left)}</b></div>
-    <div class="dec">${dec}</div>
-  </div>`;
 }
 
 /* ---------- Settings ---------- */
@@ -2403,7 +2120,7 @@ function summaryBlock() {
   </div>`;
 }
 
-const PAGES = { shopdays: pageShopDays, overview: pageOverview, clients: pageClients, accounts: pageAccounts, inout: pageInOut, shop: pageShop, weeks: pageWeeks, settings: pageSettings };
+const PAGES = { shopdays: pageShopDays, overview: pageOverview, clients: pageClients, shop: pageShop, weeks: pageWeeks, settings: pageSettings };
 
 /* =========================================================
    MODALS & TOAST
@@ -2609,14 +2326,12 @@ document.addEventListener('click', e => {
       render(); break;
     case 'hist': UI.hist = d.v; render(); break;
     case 'mm-metric': UI.mm.metric = d.v; render(); break;
-    case 'sell-day': { const i = a.closest('form')?.querySelector('input[name=date]'); if (i) { i.value = d.v; sellDayShow(i); } break; }
     case 'shop-tab': UI.shopTab = d.v; render(); window.scrollTo(0, 0); break;
     case 'mm-cur': UI.mm.cur = d.v === 'usd' ? 'usd' : 'll'; try { localStorage.setItem('mm.cur', UI.mm.cur); } catch (e) {} render(); break;
     case 'mm-year': UI.mm.year = +d.v; render(); break;
     case 'mm-month': UI.mm.month = d.v; UI.mm.week = null; render(); break;
     case 'mm-week': UI.mm.week = { a: d.a, b: d.b }; render(); break;
     case 'mm-back': if (d.v === 'week') UI.mm.week = null; else UI.mm.month = null; render(); break;
-    case 'inout': UI.inout = d.v; render(); break;
 
     case 'checkin':
       openModal('Friday check-in', `<p class="muted" style="margin-top:0">Week ${fmtRange(WS)}. Tick each payment you received.</p><div class="checkin" data-checkin>${checkinHTML()}</div>`, true);
@@ -2654,7 +2369,6 @@ document.addEventListener('click', e => {
     case 'unpay-box':
       setPaid(d.kind, d.id, d.i, false); closeModal(); toast('Payment removed'); refresh(); break;
 
-    case 'add-spend': openModal('Add spending', spendForm()); break;
     case 'add-owe': openModal('Paid for someone', oweForm()); break;
     case 'owe-back': {
       const x = (S.owed || []).find(o => o.id === d.id); if (!x) return;
@@ -2681,7 +2395,6 @@ document.addEventListener('click', e => {
       if (extra > 0.004) S.incomes.push({ id: x.id + '-x', date: TODAY, amount: extra, cur: x.cur, acct: x.backAcct, ts: Date.now(), type: 'delivery', what: `Extra from ${x.who}`, owed: x.id });
       save(); closeModal(); toast(`Got it back from ${x.who} → ${x.backAcct === 'whish' ? 'Whish' : 'Cash'}${extra > 0.004 ? ` · +${native(extra, x.cur)} delivery` : ''} ✓`); render(); break;
     }
-    case 'add-income': openModal('Add extra income', incomeForm()); break;
     case 'shop-new': openModal('New shop item', shopItemForm(null)); break;
     case 'shop-edit': {
       const it = shopItem(d.id); if (!it) return;
@@ -2716,14 +2429,6 @@ document.addEventListener('click', e => {
     case 'cart': {
       const f = a.closest('form'), i = f && f['q_' + d.id]; if (!i) return;
       i.value = Math.max(0, Math.floor(+i.value || 0) + +d.d); sellCart(f); break;
-    }
-    case 'fricount-undo': {
-      ask('Undo this week\'s count?', 'The small spending / extra money it saved is removed.', 'Undo', () => {
-        const C = (S.settings.counts || {})[WS]; const ids = new Set((C?.made || []).map(m => m.id));
-        S.expenses = S.expenses.filter(x => !ids.has(x.id)); S.incomes = S.incomes.filter(x => !ids.has(x.id));
-        delete S.settings.counts[WS]; EV = null; save(); toast('Undone'); render();
-      });
-      break;
     }
     case 'jar-add': {
       const J = S.settings.jar; if (!J) return;
@@ -2764,14 +2469,15 @@ document.addEventListener('click', e => {
       const A = S.settings.aside, usd = asideUSD(); if (!A || !(usd > 0)) return;
       const parts = asideSplit(usd, TODAY);
       ask(`Put ${fUSD(usd)} in Neo?`, Object.entries(parts).map(([k, v]) => fUSD(v) + ' → ' + (acctOf('neo.' + k)?.short || k)).join(' · '), 'Yes, I put it', () => {
-        (A.deps ||= []).push({ id: uid(), date: TODAY, usd, parts, ts: Date.now() }); EV = null; save(); toast('In Neo ✓'); render();
+        const id = uid(), hp = {}; for (const h of (A.held || []).filter(h => !h.moved)) { h.moved = id; for (const [k, v] of Object.entries(h.parts || {})) hp[k] = (hp[k] || 0) + +v; }
+        (A.deps ||= []).push({ id, date: TODAY, usd, parts, hp, ts: Date.now() }); EV = null; save(); toast('In Neo ✓'); render();
       });
       break;
     }
     case 'aside-undo': {
       const A = S.settings.aside; if (!A) return;
       const list = d.k === 'dep' ? 'deps' : 'takes', x = (A[list] || []).find(y => y.id === d.id); if (!x) return;
-      ask('Undo this?', d.k === 'dep' ? 'The money comes out of Neo and goes back in the aside box.' : 'The money goes back to your drawer.', 'Undo', () => { A[list] = A[list].filter(y => y !== x); EV = null; save(); toast('Undone'); render(); });
+      ask('Undo this?', d.k === 'dep' ? 'The money comes out of Neo and goes back in the aside box.' : 'The money goes back to your drawer.', 'Undo', () => { A[list] = A[list].filter(y => y !== x); if (d.k === 'dep') for (const h of A.held || []) if (h.moved === x.id) delete h.moved; EV = null; save(); toast('Undone'); render(); });
       break;
     }
     case 'jar-del': {
@@ -2816,38 +2522,11 @@ document.addEventListener('click', e => {
       ask('Undo this move?', 'The profit goes back to waiting in the shop, and comes out of where you moved it.', 'Undo', () => { delete S.settings.shopPlan.moves[d.ps]; EV = null; save(); toast('Undone'); render(); });
       break;
     }
-    case 'split-done': {
-      const from = S.settings.splitFrom, ds = [];
-      if (d.d === 'all') { for (let x = from; x <= TODAY; x = addDays(x, 1)) if (drawerLeft(x).ll > 0) ds.push(x); } else ds.push(d.d);
-      S.settings.splitDone ||= {}; for (const x of ds) { const t = drawerDay(x, true); S.settings.splitDone[x] = { n: t.n, ll: t.ll, keep: t.keep, profit: t.profit, tip: t.tip, on: TODAY, ts: Date.now() }; }
-      EV = null; save(); toast(ds.length > 1 ? ds.length + ' days split ✓' : 'Split ✓'); render(); break;
-    }
     case 'split-undo': {
       ask('Not split yet?', `${fmtDay(d.d)} goes back to "not split".`, 'Yes', () => { delete (S.settings.splitDone || {})[d.d]; EV = null; save(); render(); });
       break;
     }
-    case 'goal-move': {
-      const G = stockGoal(); if (!G || !G.reached) return;
-      ask(`Did you move ${fUSD(G.target)} to Neo?`, `${goalSplit(G)[0].toUpperCase() + goalSplit(G).slice(1)}. It comes from the shop profit, not from your Cash.`, 'Yes, I moved it', () => {
-        S.settings.stockGoal.doneOn = TODAY; EV = null; save(); toast('Stock money is back in Neo ✓'); render();
-      });
-      break;
-    }
-    case 'goal-undo': {
-      ask('Undo the move to Neo?', 'The goal opens again and the profit stays in the shop.', 'Undo', () => { S.settings.stockGoal.doneOn = null; EV = null; save(); toast('Undone'); render(); });
-      break;
-    }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
-    case 'shop-paid': {
-      const o = shopOwes().find(x => x.who === d.who); if (!o) return;
-      const curs = [...new Set(o.list.map(s => s.cur))];
-      const tot = curs.map(c => native(sum(o.list.filter(s => s.cur === c), s => owedOf(s)), c)).join(' + ');
-      openModal(`Did ${esc(o.who)} pay you?`, `<p class="muted" style="margin-top:0"><b style="color:var(--ink)">${esc(o.who)}</b> owes you <b style="color:var(--ink)">${tot}</b> for ${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')}`).join(', ')}.</p>
-        <label class="lbl">How much did they give you? (L.L)</label><input id="paidAmt" type="number" min="0" step="any" value="${Math.round(o.ll)}">
-        <p class="muted sm" style="margin:6px 0 8px">Gave less? Write it — the rest stays on them. It is already counted in 🟢 and 🟡. You paid it from your Cash, so the money comes back to you. How did they pay?</p>
-        <div class="formbtns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="shop-paid-ok" data-to="whish" data-who="${esc(o.who)}">${ic('phone', 16)} Whish</button><button class="btn lime" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('cash', 16)} Cash</button></div>`);
-      break;
-    }
     case 'shop-paid-ok': {
       const to = d.to === 'whish' ? 'whish' : 'cash';
       const o = shopOwes().find(x => x.who === d.who); if (!o) { closeModal(); return; }
@@ -2951,13 +2630,6 @@ document.addEventListener('click', e => {
       break;
     }
     case 'exchange': openModal(`Change L.L ↔ $ (${d.acct === 'whish' ? 'Whish' : 'Cash'})`, exchangeForm('LL', d.acct === 'whish' ? 'whish' : 'cash')); break;
-    case 'leftover-save': {
-      const ll = +d.v;
-      S.transfers.push({ id: uid(), date: TODAY, from: 'cash', to: 'neo.general', amount: ll, cur: 'LL', fee: 0, note: 'Leftover spending money', leftover: true, ts: Date.now() });
-      (S.leftoverAsked ||= {})[WS] = 'saved';
-      save(); toast(`${fLL(ll)} saved in General savings ✓`); render(); break;
-    }
-    case 'leftover-skip': (S.leftoverAsked ||= {})[WS] = 'skipped'; save(); render(); break;
 
     case 'quick': {
       const inp = a.closest('form').querySelector('[name=amount]');
@@ -3006,20 +2678,7 @@ document.addEventListener('click', e => {
       } else { S.weeks[d.w] = { choice: 'keep' }; save(); toast('Kept for spending'); render(); }
       break;
     }
-    case 'unweek': {
-      const w = S.weeks[d.w];
-      const undoWeek = () => { if (w?.tid) S.transfers = S.transfers.filter(x => x.id !== w.tid); delete S.weeks[d.w]; save(); render(); };
-      if (w?.tid) ask('Change these 2 weeks?', 'This also deletes the money move into Neo for these 2 weeks.', 'Continue', undoWeek); else undoWeek();
-      break;
-    }
 
-    case 'backup': {
-      const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob), link = document.createElement('a');
-      link.href = url; link.download = `my-money-backup-${TODAY}.json`; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000); break;
-    }
-    case 'restore': $('#restoreFile').click(); break;
 
     case 'reset':
       ask('Delete everything?', 'All payments, spending, income and money moves will be deleted. Your clients and settings go back to the start. <b>This cannot be undone.</b>', 'Delete everything', () => {
@@ -3034,22 +2693,7 @@ document.addEventListener('click', e => {
     case 'cloud-forgot': cloudForgot(); break;
     case 'cloud-now': cloudPull(true); break;
     case 'cloud-out': cloudSignOut(); break;
-    case 'cloud-forget': try { localStorage.removeItem(CLOUD_KEY); } catch { /* ignore */ } CLOUD.status = 'off'; CLOUD.client = null; render(); break;
   }
-});
-
-document.addEventListener('change', e => {
-  if (e.target.id !== 'restoreFile' || !e.target.files[0]) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const data = migrate(JSON.parse(reader.result));
-      if (!data || !Array.isArray(data.clients)) throw new Error('bad file');
-      ask('Restore backup?', 'Replace all your current data with this backup?', 'Restore', () => { S = data; save(); toast('Backup restored'); render(); });
-    } catch { alert('This file is not a valid backup.'); }
-  };
-  reader.readAsText(e.target.files[0]);
-  e.target.value = '';
 });
 
 document.addEventListener('submit', e => {
@@ -3085,10 +2729,10 @@ document.addEventListener('submit', e => {
         // the user (2 Jan): the buy price changed but the 🟢 box was left as it was → the 🟢 follows the new buy price (else the profit is too big)
         const oldKeep = keepOf(it), costChanged = Math.abs(+pr.cost - +it.cost) > 0.5, keepSame = !(num('keep') > 0) || Math.abs(num('keep') - oldKeep) < 0.5;
         const newKeep = costChanged && keepSame ? round5k(pr.cost, v.cur) : num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur);
-        Object.assign(it, { name, cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, ...deal, ...pr, keep: newKeep });
+        Object.assign(it, { name, group: v.group || 'other', cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, ...deal, ...pr, keep: newKeep });
         save(); closeModal(); toast('Item saved'); render(); break;
       }
-      const it = { id: uid(), name, cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, forWho: (v.forWho || '').trim(), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) };
+      const it = { id: uid(), name, group: v.group || 'other', cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, forWho: (v.forWho || '').trim(), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) };
       sh.items.push(it);
       const nb = Math.floor(num('boxes') || 0);
       const q = box ? nb * per : Math.floor(num('qty') || 0);
@@ -3121,7 +2765,7 @@ document.addEventListener('submit', e => {
       const date = v.date || TODAY, oid = uid(), ts = Date.now();
       if (me) {
         lines.forEach(({ it, q }, n) => SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(keepOf(it) * q), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, me: true, paidOn: date, acct: 'cash', cover: 'me', ts: ts + n }));
-        save(); toast(`For me: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')} · ${lines.map(l => native(r2(keepOf(l.it) * l.q), l.it.cur)).join(' + ')} ${date >= ME_DRAWER ? 'in the drawer → Split the drawer' : 'from Cash → capital'}`); render(); break;
+        save(); toast(`For me: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')} · ${lines.map(l => native(r2(keepOf(l.it) * l.q), l.it.cur)).join(' + ')} ${date >= ME_DRAWER ? '🟢 back to the capital' : 'from Cash → capital'}`); render(); break;
       }
       const later = v.acct === 'later';
       const tip = Math.max(0, +v.tip || 0);
@@ -3166,19 +2810,6 @@ document.addEventListener('submit', e => {
       const rest = tot - m.whish - m.general - m.clients; if (rest < 0) return toast('That is more than the profit');
       S.settings.shopPlan.moves[f.dataset.ps] = { ...m, cash: rest, date: TODAY, ts: Date.now() };
       EV = null; save(); closeModal(); toast('Profit moved ✓'); render(); break;
-    }
-    case 'fricount': {
-      const b = balances(), made = [];
-      for (const [key, acct, cur] of [['cash:LL', 'cash', 'LL'], ['cash:USD', 'cash', 'USD'], ['whish:USD', 'whish', 'USD']]) {
-        const raw = v['c_' + key]; if (raw === '' || raw == null) continue;
-        const delta = Math.round((+raw - (b[key] || 0)) * 100) / 100; if (!isFinite(delta) || !delta) continue;
-        const item = { id: uid(), date: TODAY, amount: Math.abs(delta), cur, acct, ts: Date.now() };
-        if (delta < 0) S.expenses.push({ ...item, cat: 'other', note: 'Small spending (not written)', fricount: WS });
-        else S.incomes.push({ ...item, type: 'other', what: 'Extra money (not written)', keep: true, fricount: WS });
-        made.push({ id: item.id, acct, cur, delta });
-      }
-      (S.settings.counts ||= {})[WS] = { date: TODAY, made };
-      EV = null; save(); toast('Counted ✓ — the site matches your money'); render(); break;
     }
     case 'jaradd': {
       const J = S.settings.jar; if (!J) return;
