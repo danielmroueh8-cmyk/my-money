@@ -1941,6 +1941,14 @@ function buyerRows(list) {
 }
 const SMOKE_WORDS = ['cedars', 'marlboro', "mu'assel", 'muassel', 'cigar', 'tobacco', 'winston', 'gitanes', 'kent', 'davidoff', 'vape', 'shisha', 'argileh'];
 const isSmoke = it => SMOKE_WORDS.some(w => (it.name || '').toLowerCase().includes(w));
+// the user (2 Jan): My items in groups (by the name; a new item goes in Other until its word is added here)
+const ITEM_GROUPS = [
+  ['smoke', '🚬 Smoking', null],
+  ['hot', '☕ Tea & coffee', ['coffee', 'tea', 'nescaf', 'fayma', 'domingo']],
+  ['drink', '🥤 Drinks', ['juice', '7 up', '7up', 'kokteel', 'cocktail', 'cola', 'pepsi', 'water', 'drink']],
+  ['snack', '🍪 Snacks', ['rimas', 'halley', 'noodel', 'noodle', 'wefer', 'wafer', 'potato', 'bezzer', 'chips', 'cake']],
+];
+const itemGroup = it => { if (isSmoke(it)) return 'smoke'; const n = (it.name || '').toLowerCase(); for (const [k, , W] of ITEM_GROUPS) if (W && W.some(w => n.includes(w))) return k; return 'other'; };
 const SHOP_NAMES = ['Rida', 'Bilal', 'Hadi', 'Fatima', 'Siham', 'Ghadir', 'Zaynab'];
 // the user (1 Jan): profit goal = all the money you put in the shop yourself (it grows when you put more); all profit since the start
 function capGoalCard() {
@@ -2007,11 +2015,10 @@ function pageShop() {
     </div>`;
   }).join('');
   // the user (2 Jan): My items in two groups — smoking and the rest
-  const smokeL = sh.items.filter(isSmoke), otherL = sh.items.filter(it => !isSmoke(it));
-  const itemRows = [[smokeL, '🚬 Smoking'], [otherL, '🍫 Food & drinks']].filter(([L]) => L.length).map(([L, t]) => `<div class="itgroup"><div class="row between" style="margin:14px 2px 8px"><b style="font-size:15px">${t}</b><span class="pill">${L.length} items</span></div><div class="items">${itemRowsOf(L)}</div></div>`).join('');
-  const owesRows = owes.map(o => `<div class="ci ${o.days > 3 ? 'late' : ''}">
-      <div class="avatar xs" style="background:${o.days > 3 ? 'var(--red)' : '#F5A524'}">${esc(o.who[0].toUpperCase())}</div>
-      <div class="t"><b>${esc(o.who)} <small class="${o.days > 3 ? 'neg' : 'muted'}">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}${o.days > 3 ? ' late' : ''}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
+  const itemRows = [...ITEM_GROUPS, ['other', '🧺 Other']].map(([k, t]) => [sh.items.filter(it => itemGroup(it) === k), t]).filter(([L]) => L.length).map(([L, t]) => `<div class="itgroup"><div class="row between" style="margin:14px 2px 8px"><b style="font-size:15px">${t}</b><span class="pill">${L.length} items</span></div><div class="items">${itemRowsOf(L)}</div></div>`).join('');
+  const owesRows = owes.map(o => `<div class="ci">   <!-- the user (2 Jan): no red when late -->
+      <div class="avatar xs" style="background:#F5A524">${esc(o.who[0].toUpperCase())}</div>
+      <div class="t"><b>${esc(o.who)} <small class="muted">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
       <div class="amt">${fLL(o.ll)}${o.paidPart ? `<small class="muted" style="display:block;font-weight:500">paid ${fLL(o.paidPart)}</small>` : ''}</div>
       <button class="btn lime sm" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button>
     </div>`).join('');
