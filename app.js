@@ -1723,8 +1723,9 @@ function goalCard() {
 function shopPerOf(d) {
   const Pl = S.settings.shopPlan; if (!Pl) { const s = savePeriod(); return { ps: s.ps, pe: s.pe }; }
   if (d < Pl.from) return { ps: Pl.oldFrom, pe: addDays(Pl.from, -1), old: true };
-  const len = 7 * (+Pl.weeks || 4), k = Math.floor(daysBetween(Pl.from, d) / len), ps = addDays(Pl.from, k * len);
-  return { ps, pe: addDays(ps, len - 1), k };
+  // the user (1 Jan): the shop goal is the full calendar month (1 – 31), not 4 weeks
+  const ps = d.slice(0, 7) + '-01';
+  return { ps, pe: monthEnd(d.slice(0, 7), 0), k: 0 };
 }
 const shopPer = () => shopPerOf(TODAY);
 const perProfitLL = (ps, pe) => sum(SHOP().sales.filter(x => x.date >= ps && x.date <= pe), x => toLL(saleProfit(x), x.cur));
@@ -1747,7 +1748,7 @@ function shopGoalCard() {
       <button class="btn lime wide" data-act="shopmove" data-ps="${p.ps}">${ic('arrow', 16)} Where does it go?</button></div>`).join('');
   const cur = shopPer();
   if (cur.old) return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Shop goal</h3><span class="pill">from ${fmtDM(Pl.from)}</span></div>
-    ${wait}<p class="muted sm" style="margin:0">✓ The ${fmtDM(cur.ps)} – ${fmtDM(cur.pe)} profit is already in Neo (with your ${fUSD(150)}). From <b>${fmtDay(Pl.from)}</b>: goal <b>${fUSD(+Pl.goal)}</b> profit every ${Pl.weeks} weeks.</p></section>`;
+    ${wait}<p class="muted sm" style="margin:0">✓ The ${fmtDM(cur.ps)} – ${fmtDM(cur.pe)} profit is already in Neo (with your ${fUSD(150)}). From <b>${fmtDay(Pl.from)}</b>: goal <b>${fUSD(+Pl.goal)}</b> profit every month.</p></section>`;
   const I = perInfo(cur.ps), left = daysBetween(TODAY, I.pe);
   return `<section class="card goalcard"><div class="chead"><div class="ibox">🎯</div><h3>Shop goal · ${fmtDM(I.ps)} – ${fmtDM(I.pe)}</h3><span class="pill ${I.pct >= 1 ? 'pos' : ''}">${Math.floor(I.pct * 100)}%</span></div>
     ${wait}
@@ -1762,7 +1763,7 @@ function shopPerCard() {
     const m = p.move, where = m ? [['cash', 'Cash'], ['whish', 'Whish'], ['general', 'Neo General'], ['clients', 'Neo Clients']].filter(([k]) => +m[k] > 0).map(([k, n]) => n + ' ' + fLL(+m[k])).join(' · ') : '';
     return `<div class="ci"><div class="t"><b>${fmtDM(p.ps)} – ${fmtDM(p.pe)}${p.ended ? '' : ' · now'}</b><span>${fLL(p.ll)} · ${fUSD(Math.floor(p.usd * 100) / 100)} · <b class="${p.pct >= 1 ? 'pos' : ''}">${Math.round(p.pct * 100)}%</b> of ${fUSD(p.goal)}${m ? ' · → ' + where + ' · <button class="link sm" data-act="shopmove-undo" data-ps="' + p.ps + '">Undo</button>' : oneDrawer() ? ' · in your drawer ✓' : p.ended && p.ll > 0 ? ' · <button class="link sm" data-act="shopmove" data-ps="' + p.ps + '">Choose where it goes</button>' : ''}</span></div></div>`;
   }).join('');
-  return `<section class="card" style="margin-top:18px"><div class="chead"><div class="ibox">🏪</div><h3>Shop profit · every ${Pl.weeks} weeks</h3><span class="pill">goal ${fUSD(+Pl.goal)}</span></div>
+  return `<section class="card" style="margin-top:18px"><div class="chead"><div class="ibox">🏪</div><h3>Shop profit · every month</h3><span class="pill">goal ${fUSD(+Pl.goal)}</span></div>
     <div class="items">${rows}<div class="ci"><div class="t"><b>${fmtDM(Pl.oldFrom)} – ${fmtDM(addDays(Pl.from, -1))}</b><span>→ Neo (stock money back, with your ${fUSD(150)}) ✓</span></div></div></div></section>`;
 }
 function shopProfitPeriods() {
