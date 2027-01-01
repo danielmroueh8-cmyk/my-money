@@ -2016,7 +2016,7 @@ function pageShop() {
       <div class="avatar xs" style="background:${o.days > 3 ? 'var(--red)' : '#F5A524'}">${esc(o.who[0].toUpperCase())}</div>
       <div class="t"><b>${esc(o.who)} <small class="${o.days > 3 ? 'neg' : 'muted'}">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}${o.days > 3 ? ' late' : ''}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
       <div class="amt">${fLL(o.ll)}${o.paidPart ? `<small class="muted" style="display:block;font-weight:500">paid ${fLL(o.paidPart)}</small>` : ''}</div>
-      <button class="btn lime sm" data-act="shop-paid" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button>
+      <button class="btn lime sm" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button>
     </div>`).join('');
   const hist = [
     ...sh.sales.map(s => ({ k: 'sale', d: s.date, ts: s.ts || 0, x: s })),
