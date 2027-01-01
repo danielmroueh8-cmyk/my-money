@@ -1803,6 +1803,9 @@ document.addEventListener('input', e => {
   const v = Object.fromEntries(new FormData(f)), box = v.mode === 'box';
   const per = box ? Math.floor(+v.perBox || 0) : 0;
   const cost = box ? (per > 0 ? +v.boxPrice / per : NaN) : +v.cost;
+  // the user (2 Jan): change the buy price → the 🟢 box follows it (unless you typed the 🟢 yourself)
+  const kI = f.querySelector('input[name=keep]');
+  if (kI) { if (e.target === kI) kI.dataset.typed = '1'; else if (!kI.dataset.typed && ['cost', 'boxPrice', 'perBox', 'mode'].includes(e.target.name) && cost > 0) { kI.value = round5k(cost, v.cur); v.keep = kI.value; } }
   const out = $('#shopProfit');
   if (out) out.innerHTML = shopProfitText(v.cur, cost, +v.price, per, Math.floor(+v.dealQty || 0), +v.dealPrice || 0, +v.keep || 0) || 'Write the prices to see your profit';
 });
@@ -3079,7 +3082,10 @@ document.addEventListener('submit', e => {
       const sh = SHOP();
       if (v.id) {
         const it = shopItem(v.id); if (!it) return;
-        Object.assign(it, { name, cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) });
+        // the user (2 Jan): the buy price changed but the 🟢 box was left as it was → the 🟢 follows the new buy price (else the profit is too big)
+        const oldKeep = keepOf(it), costChanged = Math.abs(+pr.cost - +it.cost) > 0.5, keepSame = !(num('keep') > 0) || Math.abs(num('keep') - oldKeep) < 0.5;
+        const newKeep = costChanged && keepSame ? round5k(pr.cost, v.cur) : num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur);
+        Object.assign(it, { name, cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, ...deal, ...pr, keep: newKeep });
         save(); closeModal(); toast('Item saved'); render(); break;
       }
       const it = { id: uid(), name, cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, forWho: (v.forWho || '').trim(), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) };
