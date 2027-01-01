@@ -2015,7 +2015,8 @@ function pageShop() {
     </div>`;
   }).join('');
   // the user (2 Jan): My items in two groups — smoking and the rest
-  const itemRows = [...ITEM_GROUPS, ['other', '🧺 Other']].map(([k, t]) => [sh.items.filter(it => itemGroup(it) === k), t]).filter(([L]) => L.length).map(([L, t]) => `<div class="itgroup"><div class="row between" style="margin:14px 2px 8px"><b style="font-size:15px">${t}</b><span class="pill">${L.length} items</span></div><div class="items">${itemRowsOf(L)}</div></div>`).join('');
+  const GT = Object.fromEntries([...ITEM_GROUPS, ['other', '🧺 Other']].map(([k, t]) => [k, t]));   // the user (2 Jan): order Smoking, Snacks, Drinks, Tea & coffee, Other
+  const itemRows = ['smoke', 'snack', 'drink', 'hot', 'other'].map(k => [sh.items.filter(it => itemGroup(it) === k), GT[k]]).filter(([L]) => L.length).map(([L, t]) => `<div class="itgroup"><div class="row between" style="margin:14px 2px 8px"><b style="font-size:15px">${t}</b><span class="pill">${L.length} items</span></div><div class="items">${itemRowsOf(L)}</div></div>`).join('');
   const owesRows = owes.map(o => `<div class="ci">   <!-- the user (2 Jan): no red when late -->
       <div class="avatar xs" style="background:#F5A524">${esc(o.who[0].toUpperCase())}</div>
       <div class="t"><b>${esc(o.who)} <small class="muted">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
