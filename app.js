@@ -609,6 +609,7 @@ function dailyAt(d) {
 const dailyFirst = () => dailyHistory()[0]?.from || null;
 
 /* ---------- money events (everything up to today) ---------- */
+const ME_DRAWER = '2027-01-02';   // the user (2 Jan): from today 'For me' goes in the drawer (only the 🟢), then Split takes it out
 const drawerFrom = () => S.settings.oneDrawer || '9999-12-31';
 const oneDrawer = () => !!S.settings.oneDrawer;
 function events() {
@@ -675,7 +676,7 @@ function events() {
   }
   for (const x of S.shop?.sales || []) if (x.cover === 'me' && x.date <= TODAY) {
     const nm = (S.shop.items.find(i => i.id === x.item) || {}).name || '?';
-    add({ date: x.date, type: 'spend', title: `From my shop: ${x.qty}× ${nm}`, sub: `${fmtDay(x.date)} · For me · 🟢 back to the capital · Cash`, amount: +x.total, cur: x.cur, sign: -1, cat: 'myshop', ts: x.ts || 0, acct: 'cash' }, walletEff('cash', x.cur, -x.total));
+    add({ date: x.date, type: 'spend', title: `From my shop: ${x.qty}× ${nm}`, sub: `${fmtDay(x.date)} · For me · 🟢 back to the capital · ${x.date >= ME_DRAWER ? 'Split the drawer' : 'Cash'}`, amount: +x.total, cur: x.cur, sign: -1, cat: 'myshop', ts: x.ts || 0, acct: 'cash' }, x.date >= ME_DRAWER ? [] : walletEff('cash', x.cur, -x.total));   // from 2 Jan the drawer split takes it from Cash
   }
   for (const x of S.shop?.sales || []) {
     if (x.cover !== 'cash' || x.date > TODAY) continue;
@@ -1812,6 +1813,9 @@ document.addEventListener('input', e => {
   if (out) out.innerHTML = shopProfitText(v.cur, cost, +v.price, per, Math.floor(+v.dealQty || 0), +v.dealPrice || 0, +v.keep || 0) || 'Write the prices to see your profit';
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.name === 'find') e.preventDefault(); });
+// the user (2 Jan): the sell date shows clearly (Today / Yesterday / the day)
+function sellDayShow(i) { const w = i.closest('.selldate'); if (!w) return; const v = i.value || TODAY; w.querySelector('.pickday span').textContent = fmtDay(v); w.querySelectorAll('[data-act=sell-day]').forEach(c => c.classList.toggle('on', c.dataset.v === v)); }
+document.addEventListener('change', e => { if (e.target.matches('.selldate input[name=date]')) sellDayShow(e.target); });
 document.addEventListener('change', e => { if (e.target.closest('form[data-form=shopitem]') && e.target.type === 'radio') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 // the sell form: + / − and typing a number update the order list; a price you type yourself stays
 document.addEventListener('input', e => {
@@ -1848,7 +1852,7 @@ function shopBuyForm(it) {
 }
 // the drawer of one day: every sale of that day (paid now, or pay later that the user paid from Cash), tips included
 function drawerDay(d, all) {
-  const ss = SHOP().sales.filter(x => d >= drawerFrom() ? (x.date === d && x.paidOn && !x.cover) || (newLater(x) && x.paidOn === d && (x.back || 'cash') === 'cash') : x.date === d && (x.paidOn || x.cover) && x.cover !== 'me');
+  const ss = SHOP().sales.filter(x => d >= drawerFrom() ? (x.date === d && x.paidOn && !x.cover) || (newLater(x) && x.paidOn === d && (x.back || 'cash') === 'cash') || (x.cover === 'me' && x.date === d && x.date >= ME_DRAWER) : x.date === d && (x.paidOn || x.cover) && x.cover !== 'me');
   const ll = sum(ss, x => toLL(+x.total, x.cur)), keep = sum(ss, x => toLL(saleKeep(x) * +x.qty, x.cur));
   return { d, n: sum(ss, x => +x.qty), ll, keep, profit: ll - keep, tip: sum(ss, x => toLL(+x.tip || 0, x.cur)) };
 }
@@ -1896,10 +1900,9 @@ function shopSellForm() {
       <label class="achip"><input type="radio" name="acct" value="later"><span><i class="pdot" style="background:#F5A524"></i>Pay later</span></label>
       <label class="achip"><input type="radio" name="acct" value="me"><span><i class="pdot" style="background:#F76B15"></i>🙋 For me</span></label>
     </div>
-    <div class="hint">For me (or buyer <b>Daniel</b>) = you pay only the 🟢 capital from Cash, no profit. It counts as spending.</div>
-    <div class="hint">${TODAY >= drawerFrom() ? 'Pay later = the 🟢 comes out of your drawer now (to the capital). When they pay you, all of it goes to your drawer or Whish.' : 'Pay later = you pay it now from your Cash. When they pay you, it goes back to your Cash or Whish.'}</div>
-    <label class="lbl">Date</label><input type="date" name="date" value="${TODAY}" max="${TODAY}" required>
-    <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
+<label class="lbl">Date</label><div class="selldate"><button type="button" class="chipbtn on" data-act="sell-day" data-v="${TODAY}">Today</button><button type="button" class="chipbtn" data-act="sell-day" data-v="${addDays(TODAY, -1)}">Yesterday</button><label class="pickday">${ic('calendar', 16)}<span>${fmtDay(TODAY)}</span><input type="date" name="date" value="${TODAY}" max="${TODAY}" required></label></div>
+    <style>.selldate{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}.selldate .chipbtn{padding:10px 16px}.selldate .chipbtn.on{background:var(--lime);color:var(--lime-ink);border-color:var(--lime)}.pickday{position:relative;flex:1;min-width:150px;display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);font-weight:600;color:var(--ink);cursor:pointer}.pickday input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0}</style>
+        <button class="btn lime wide" style="margin-top:16px">${ic('bag', 16)} Sold</button>
   </form>`;
 }
 // the order list under the items: "2× Rimas 100,000" (each price can be changed), and the total
@@ -1964,7 +1967,7 @@ function shopHistory() {
   const iB = (act, id, kind, icon, t) => `<button class="iconbtn sm ${kind ? 'del' : ''}" data-act="${act}" data-id="${id}"${kind ? ` data-kind="${kind}"` : ''} title="${t}">${ic(icon, 14)}</button>`;
   return list.map(d => {
     const ss = days[d].sales.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0)), blocks = [];
-    for (const x of ss) { const L = blocks[blocks.length - 1], w = (x.who || '').trim(); if (L && L.who.toLowerCase() === w.toLowerCase() && (x.ts || 0) - L.last < 60000) { L.list.push(x); L.last = x.ts || 0; } else blocks.push({ who: w, list: [x], last: x.ts || 0 }); }
+    for (const x of ss) { const L = blocks[blocks.length - 1], w = (x.who || '').trim(); if (L && L.who.toLowerCase() === w.toLowerCase() && (x.oid && L.oid ? x.oid === L.oid : (x.ts || 0) - L.last < 60000)) { L.list.push(x); L.last = x.ts || 0; } else blocks.push({ who: w, list: [x], last: x.ts || 0, oid: x.oid }); }
     blocks.reverse();
     const dayLL = sum(ss, x => toLL(+x.total, x.cur)), dayP = sum(ss, x => toLL(saleProfit(x), x.cur));
     const bl = blocks.map(B => {
@@ -1980,10 +1983,10 @@ function shopHistory() {
   }).join('') + `<style>.hday{margin-bottom:14px}.hblock{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:8px;background:var(--soft)}.hblock.buy{background:#fff}.hline{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;padding:2px 0}.hline .iconbtn{width:28px;height:28px}</style>`;
 }
 // the user (1 Jan): the Shop in 3 parts (2 Jan: 4 with History)
-function shopTabs(owes) {   // the user (2 Jan): make the 3 parts clear — big buttons, the open one is dark green
-  const t = UI.shopTab || 'main', owLL = sum(owes, o => o.ll), n = SHOP().items.length;
-  const T = [['main', '🛒', 'Shop', 'Sell · money'], ['owes', '🤝', 'Family owes', owes.length ? fLL(owLL) : 'Nobody'], ['items', '📦', 'My items', n + ' items'], ['hist', '🧾', 'History', 'by day']];
-  return `<style>.shoptabs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 18px}.shoptab{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 6px 12px;border-radius:18px;border:2px solid var(--line);background:#fff;cursor:pointer;font:inherit;color:var(--ink);position:relative}.shoptab .ti{font-size:26px;line-height:1.1}.shoptab b{font-size:15px}.shoptab small{font-size:12px;color:var(--muted);text-align:center}.shoptab.on{background:var(--dark);border-color:var(--dark);color:#fff}.shoptab.on small{color:var(--lime)}.shoptab.on::after{content:'';position:absolute;bottom:-9px;left:50%;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:var(--dark)}.shoptab .nb{position:absolute;top:6px;right:8px;background:#F5A524;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px}@media (max-width:640px){.shoptabs{gap:8px;grid-template-columns:repeat(2,1fr)}.shoptab.on::after{display:none}.shoptab{padding:12px 4px 10px}.shoptab b{font-size:13.5px}.shoptab .ti{font-size:22px}}</style><div class="shoptabs">${T.map(([k, i, l, sub]) => `<button class="shoptab ${t === k ? 'on' : ''}" data-act="shop-tab" data-v="${k}">${k === 'owes' && owes.length ? `<span class="nb">${owes.length}</span>` : ''}<span class="ti">${i}</span><b>${l}</b><small>${sub}</small></button>`).join('')}</div>`;
+function shopTabs(owes) {   // the user (2 Jan): the same look as the site menu (Home · Payments · Shop · My month), no numbers
+  const t = UI.shopTab || 'main';
+  const T = [['main', 'cash', 'Shop'], ['owes', 'hand', 'Family owes'], ['items', 'bag', 'My items'], ['hist', 'history', 'History']];
+  return `<style>.shoptabs{display:flex;gap:4px;background:#fff;border-radius:999px;padding:4px;box-shadow:0 0 0 1px rgba(0,0,0,.05);margin:0 0 18px;width:max-content;max-width:100%}.shoptab{display:inline-flex;align-items:center;gap:7px;padding:10px 20px;border-radius:999px;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:500;cursor:pointer;transition:background .15s,color .15s}.shoptab:hover{color:var(--ink)}.shoptab.on{background:var(--lime);color:var(--lime-ink);font-weight:600}@media (max-width:820px){.shoptabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;width:auto;border-radius:20px;padding:5px;gap:2px}.shoptab{flex-direction:column;gap:3px;padding:7px 0 6px;font-size:11.5px;font-weight:600;border-radius:15px;min-width:0}.shoptab .tl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}}</style><div class="shoptabs">${T.map(([k, i, l]) => `<button class="shoptab ${t === k ? 'on' : ''}" data-act="shop-tab" data-v="${k}"><span class="ti">${ic(i, 19)}</span><span class="tl">${l}</span></button>`).join('')}</div>`;
 }
 function pageShop() {
   const sh = SHOP(), owes = shopOwes(), tab = UI.shopTab || 'main';
@@ -2039,20 +2042,16 @@ function pageShop() {
   <section class="card span3" style="margin-bottom:18px">
     <div class="stats shopstats">
       <div class="side keep"><span class="muted sm">🟢 Money to buy stock again</span><b>${fLL(keepLL)}</b></div>
-      <div class="side prof"><span class="muted sm">🟡 Profit ${fmtDM(SPd.ps)} – ${fmtDM(SPd.pe)}</span><b class="${profitP >= 0 ? 'pos' : 'neg'}">${fLL(profitP)}</b></div>
       <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
-      <div><span class="muted sm">Profit (all time)</span><b>${fLL(profitLL)}</b></div>
     </div>
-    <p class="muted sm" style="margin:10px 2px 0">Shop money is kept aside — it is <b>not</b> added to your Cash or Whish. Every sale is split into 🟢 (to buy stock again) and 🟡 profit the moment you write it — even <b>Pay later</b>. ${oneDrawer() ? `<br><b>${TODAY < drawerFrom() ? 'From ' + fmtDay(drawerFrom()) + ': ' : ''}One drawer</b> — everything you sell goes in your drawer (Cash). Press <b>Split the drawer</b>: the 🟢 goes out to the capital, the 🟡 profit stays in the drawer for you. Pay later: the 🟢 comes out of your drawer now; when they pay, all of it goes to your drawer (or Whish).` : `Your 🟡 profit stays in the shop: at the end of every ${S.settings.shopPlan?.weeks || 4} weeks you choose where it goes.`} Stock now (what you paid): ${fLL(stockLL)}.</p>
   </section>
   ${drawerCard()}
   ${shopGoalCard()}
-  ${capGoalCard()}
   <section class="card"><div class="chead"><div class="ibox">${ic('bag')}</div><h3>Sell</h3></div>${shopSellForm()}</section>`}
   ${tab !== 'owes' ? '' : `<section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
     ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
     ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>`}
-  ${tab !== 'items' ? '' : `<section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
+  ${tab !== 'items' ? '' : `<section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
     ${sh.items.length ? itemRows : emptyBox('bag', 'No items yet.')}</section>`}
   ${tab !== 'hist' ? '' : shopHistory()}`;
 }
@@ -2192,7 +2191,8 @@ function pageMyMonth() {
     .mmcard.mmnow{outline:2px solid #F5A524}
   </style>
   <div class="page-head"><div><h2>My month</h2><p>Your shop, month by month.</p></div></div>
-  <div class="grid3">${mmChart()}${months.map(mmCard).join('')}</div>`;
+  <div class="grid3">${mmChart()}${months.map(mmCard).join('')}</div>
+  <div style="margin-top:18px">${capGoalCard()}</div>`;
 }
 function pageWeeks() {
   if (S.settings.hideMoney) return pageMyMonth();
@@ -2604,6 +2604,7 @@ document.addEventListener('click', e => {
       render(); break;
     case 'hist': UI.hist = d.v; render(); break;
     case 'mm-metric': UI.mm.metric = d.v; render(); break;
+    case 'sell-day': { const i = a.closest('form')?.querySelector('input[name=date]'); if (i) { i.value = d.v; sellDayShow(i); } break; }
     case 'shop-tab': UI.shopTab = d.v; render(); window.scrollTo(0, 0); break;
     case 'mm-cur': UI.mm.cur = d.v === 'usd' ? 'usd' : 'll'; try { localStorage.setItem('mm.cur', UI.mm.cur); } catch (e) {} render(); break;
     case 'mm-year': UI.mm.year = +d.v; render(); break;
@@ -3112,7 +3113,7 @@ document.addEventListener('submit', e => {
       const date = v.date || TODAY, oid = uid(), ts = Date.now();
       if (me) {
         lines.forEach(({ it, q }, n) => SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(keepOf(it) * q), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, me: true, paidOn: date, acct: 'cash', cover: 'me', ts: ts + n }));
-        save(); toast(`For me: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')} · ${lines.map(l => native(r2(keepOf(l.it) * l.q), l.it.cur)).join(' + ')} from Cash → capital`); render(); break;
+        save(); toast(`For me: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')} · ${lines.map(l => native(r2(keepOf(l.it) * l.q), l.it.cur)).join(' + ')} ${date >= ME_DRAWER ? 'in the drawer → Split the drawer' : 'from Cash → capital'}`); render(); break;
       }
       const later = v.acct === 'later';
       const tip = Math.max(0, +v.tip || 0);
