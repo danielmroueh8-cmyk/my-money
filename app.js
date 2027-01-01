@@ -1954,11 +1954,36 @@ function capGoalCard() {
     <div class="bar"><i style="width:${Math.min(1, pct) * 100}%;background:${done ? '#7CC743' : '#F5A524'}"></i></div>
     <p class="muted sm" style="margin:8px 0 0">All 🟡 profit since the start (${fUSD(Math.round(prof / rate() * 100) / 100)}) vs the money you put in the shop yourself (${fUSD(Math.round(own / rate() * 100) / 100)}).</p></section>`;
 }
-// the user (1 Jan): the Shop in 3 parts
+// the user (2 Jan): Shop history as the 4th part — split by day, one block for each person's purchase (items bought together)
+function shopHistory() {
+  const sh = SHOP(), days = {};
+  for (const x of sh.sales) (days[x.date] ||= { sales: [], buys: [] }).sales.push(x);
+  for (const b of sh.buys) (days[b.date] ||= { sales: [], buys: [] }).buys.push(b);
+  const list = Object.keys(days).filter(d => d <= TODAY).sort().reverse().slice(0, 45);
+  if (!list.length) return emptyBox('receipt', 'Nothing sold or bought yet');
+  const iB = (act, id, kind, icon, t) => `<button class="iconbtn sm ${kind ? 'del' : ''}" data-act="${act}" data-id="${id}"${kind ? ` data-kind="${kind}"` : ''} title="${t}">${ic(icon, 14)}</button>`;
+  return list.map(d => {
+    const ss = days[d].sales.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0)), blocks = [];
+    for (const x of ss) { const L = blocks[blocks.length - 1], w = (x.who || '').trim(); if (L && L.who.toLowerCase() === w.toLowerCase() && (x.ts || 0) - L.last < 60000) { L.list.push(x); L.last = x.ts || 0; } else blocks.push({ who: w, list: [x], last: x.ts || 0 }); }
+    blocks.reverse();
+    const dayLL = sum(ss, x => toLL(+x.total, x.cur)), dayP = sum(ss, x => toLL(saleProfit(x), x.cur));
+    const bl = blocks.map(B => {
+      const tot = sum(B.list, x => toLL(+x.total, x.cur) + toLL(+x.tip || 0, x.cur) * 0), later = B.list.some(x => !x.paidOn), me = B.list.some(x => x.cover === 'me');
+      const tm = B.list[0].ts ? new Date(B.list[0].ts).toTimeString().slice(0, 5) : '';
+      return `<div class="hblock"><div class="row between"><b>${esc(B.who || 'No name')}</b><b>${fLL(tot)}</b></div>
+        <div class="muted sm" style="margin:2px 0 6px">${tm ? tm + ' · ' : ''}${me ? 'For me' : later ? '<span class="neg">pay later</span>' : 'paid ✓'}${sum(B.list, x => +x.tip || 0) ? ' · tip ' + fLL(sum(B.list, x => toLL(+x.tip || 0, x.cur))) : ''} · 🟡 ${fLL(sum(B.list, x => toLL(saleProfit(x), x.cur)))}</div>
+        ${B.list.map(x => `<div class="hline"><span>${x.qty}× ${esc(shopItem(x.item)?.name || '?')}</span><span class="row gap6"><span class="muted">${native(+x.total, x.cur)}</span>${iB('shop-edit-sale', x.id, '', 'edit', 'Edit')}${iB('shop-del', x.id, 'sale', 'trash', 'Delete')}</span></div>`).join('')}</div>`;
+    }).join('');
+    const by = days[d].buys.map(b => `<div class="hblock buy"><div class="hline"><span>📦 Bought ${b.qty}× ${esc(shopItem(b.item)?.name || '?')} <span class="muted sm">· ${b.acct === 'shop' ? '🟢 shop money' : b.acct === 'none' ? 'paid before' : 'my money'}</span></span><span class="row gap6"><b class="neg">-${native(+b.total, b.cur)}</b>${iB('shop-del', b.id, 'buy', 'trash', 'Delete')}</span></div></div>`).join('');
+    return `<section class="card hday"><div class="chead"><div class="ibox">${ic('calendar')}</div><h3>${d === TODAY ? 'Today · ' : ''}${fmtDay(d)}</h3><span class="pill">${blocks.length} ${blocks.length === 1 ? 'sale' : 'sales'} · ${fLL(dayLL)}</span></div>
+      ${ss.length ? `<div class="muted sm" style="margin:-4px 0 8px">🟡 profit ${fLL(dayP)}</div>` : ''}${bl}${by}</section>`;
+  }).join('') + `<style>.hday{margin-bottom:14px}.hblock{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:8px;background:var(--soft)}.hblock.buy{background:#fff}.hline{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;padding:2px 0}.hline .iconbtn{width:28px;height:28px}</style>`;
+}
+// the user (1 Jan): the Shop in 3 parts (2 Jan: 4 with History)
 function shopTabs(owes) {   // the user (2 Jan): make the 3 parts clear — big buttons, the open one is dark green
   const t = UI.shopTab || 'main', owLL = sum(owes, o => o.ll), n = SHOP().items.length;
-  const T = [['main', '🛒', 'Shop', 'Sell · money'], ['owes', '🤝', 'Family owes', owes.length ? fLL(owLL) : 'Nobody'], ['items', '📦', 'My items', n + ' items']];
-  return `<style>.shoptabs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 18px}.shoptab{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 6px 12px;border-radius:18px;border:2px solid var(--line);background:#fff;cursor:pointer;font:inherit;color:var(--ink);position:relative}.shoptab .ti{font-size:26px;line-height:1.1}.shoptab b{font-size:15px}.shoptab small{font-size:12px;color:var(--muted);text-align:center}.shoptab.on{background:var(--dark);border-color:var(--dark);color:#fff}.shoptab.on small{color:var(--lime)}.shoptab.on::after{content:'';position:absolute;bottom:-9px;left:50%;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:var(--dark)}.shoptab .nb{position:absolute;top:6px;right:8px;background:#F5A524;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px}@media (max-width:640px){.shoptabs{gap:8px}.shoptab{padding:12px 4px 10px}.shoptab b{font-size:13.5px}.shoptab .ti{font-size:22px}}</style><div class="shoptabs">${T.map(([k, i, l, sub]) => `<button class="shoptab ${t === k ? 'on' : ''}" data-act="shop-tab" data-v="${k}">${k === 'owes' && owes.length ? `<span class="nb">${owes.length}</span>` : ''}<span class="ti">${i}</span><b>${l}</b><small>${sub}</small></button>`).join('')}</div>`;
+  const T = [['main', '🛒', 'Shop', 'Sell · money'], ['owes', '🤝', 'Family owes', owes.length ? fLL(owLL) : 'Nobody'], ['items', '📦', 'My items', n + ' items'], ['hist', '🧾', 'History', 'by day']];
+  return `<style>.shoptabs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 18px}.shoptab{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 6px 12px;border-radius:18px;border:2px solid var(--line);background:#fff;cursor:pointer;font:inherit;color:var(--ink);position:relative}.shoptab .ti{font-size:26px;line-height:1.1}.shoptab b{font-size:15px}.shoptab small{font-size:12px;color:var(--muted);text-align:center}.shoptab.on{background:var(--dark);border-color:var(--dark);color:#fff}.shoptab.on small{color:var(--lime)}.shoptab.on::after{content:'';position:absolute;bottom:-9px;left:50%;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:var(--dark)}.shoptab .nb{position:absolute;top:6px;right:8px;background:#F5A524;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px}@media (max-width:640px){.shoptabs{gap:8px;grid-template-columns:repeat(2,1fr)}.shoptab.on::after{display:none}.shoptab{padding:12px 4px 10px}.shoptab b{font-size:13.5px}.shoptab .ti{font-size:22px}}</style><div class="shoptabs">${T.map(([k, i, l, sub]) => `<button class="shoptab ${t === k ? 'on' : ''}" data-act="shop-tab" data-v="${k}">${k === 'owes' && owes.length ? `<span class="nb">${owes.length}</span>` : ''}<span class="ti">${i}</span><b>${l}</b><small>${sub}</small></button>`).join('')}</div>`;
 }
 function pageShop() {
   const sh = SHOP(), owes = shopOwes(), tab = UI.shopTab || 'main';
@@ -2028,7 +2053,8 @@ function pageShop() {
     ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
     ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>`}
   ${tab !== 'items' ? '' : `<section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
-    ${sh.items.length ? itemRows : emptyBox('bag', 'No items yet.')}</section>`}`;
+    ${sh.items.length ? itemRows : emptyBox('bag', 'No items yet.')}</section>`}
+  ${tab !== 'hist' ? '' : shopHistory()}`;
 }
 
 
