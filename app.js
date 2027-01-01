@@ -1953,9 +1953,10 @@ function capGoalCard() {
     <p class="muted sm" style="margin:8px 0 0">All 🟡 profit since the start (${fUSD(Math.round(prof / rate() * 100) / 100)}) vs the money you put in the shop yourself (${fUSD(Math.round(own / rate() * 100) / 100)}).</p></section>`;
 }
 // the user (1 Jan): the Shop in 3 parts
-function shopTabs(owes) {
-  const t = UI.shopTab || 'main';
-  return `<style>.shoptabs{display:flex;width:100%;margin-bottom:16px}.shoptabs button{flex:1;justify-content:center;padding:10px 6px}</style><div class="seg shoptabs">${[['main', '🛒 Shop'], ['owes', '🤝 Family owes' + (owes.length ? ' · ' + owes.length : '')], ['items', '📦 My items']].map(([k, l]) => `<button data-act="shop-tab" data-v="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+function shopTabs(owes) {   // the user (2 Jan): make the 3 parts clear — big buttons, the open one is dark green
+  const t = UI.shopTab || 'main', owLL = sum(owes, o => o.ll), n = SHOP().items.length;
+  const T = [['main', '🛒', 'Shop', 'Sell · money'], ['owes', '🤝', 'Family owes', owes.length ? fLL(owLL) : 'Nobody'], ['items', '📦', 'My items', n + ' items']];
+  return `<style>.shoptabs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 18px}.shoptab{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 6px 12px;border-radius:18px;border:2px solid var(--line);background:#fff;cursor:pointer;font:inherit;color:var(--ink);position:relative}.shoptab .ti{font-size:26px;line-height:1.1}.shoptab b{font-size:15px}.shoptab small{font-size:12px;color:var(--muted);text-align:center}.shoptab.on{background:var(--dark);border-color:var(--dark);color:#fff}.shoptab.on small{color:var(--lime)}.shoptab.on::after{content:'';position:absolute;bottom:-9px;left:50%;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:var(--dark)}.shoptab .nb{position:absolute;top:6px;right:8px;background:#F5A524;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px}@media (max-width:640px){.shoptabs{gap:8px}.shoptab{padding:12px 4px 10px}.shoptab b{font-size:13.5px}.shoptab .ti{font-size:22px}}</style><div class="shoptabs">${T.map(([k, i, l, sub]) => `<button class="shoptab ${t === k ? 'on' : ''}" data-act="shop-tab" data-v="${k}">${k === 'owes' && owes.length ? `<span class="nb">${owes.length}</span>` : ''}<span class="ti">${i}</span><b>${l}</b><small>${sub}</small></button>`).join('')}</div>`;
 }
 function pageShop() {
   const sh = SHOP(), owes = shopOwes(), tab = UI.shopTab || 'main';
