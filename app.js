@@ -811,10 +811,10 @@ function potInfo(p, b) {
 /* =========================================================
    RENDER
    ========================================================= */
-const tabs = () => TABS.filter(([k]) => (k !== 'clients' || activeClients().length) && !(k === 'inout' && S.settings.hideMoney));   // the user (31 Dec): no In & Out (no more counting money)   // the user (30 Dec): no clients now → no Clients tab
+const tabs = () => TABS.filter(([k]) => k !== 'accounts' && (k !== 'clients' || activeClients().length) && !(k === 'inout' && S.settings.hideMoney));   // the user (31 Dec): no In & Out (no more counting money)   // the user (30 Dec): no clients now → no Clients tab
 const TABS = [['overview', 'Home'], ['clients', 'Clients'], ['accounts', 'Payments'], ['inout', 'In & Out'], ['shop', 'Shop'], ['weeks', 'My month']];
 const UI = { hist: 'all', inout: 'spend', mm: { metric: 'profit', year: null, month: null, week: null, cur: (() => { try { return localStorage.getItem('mm.cur') === 'usd' ? 'usd' : 'll'; } catch (e) { return 'll'; } })() } };
-const route = () => { const h = location.hash.slice(1); return PAGES[h] ? h : 'overview'; };
+const route = () => { const h = location.hash.slice(1); return PAGES[h] && h !== 'accounts' ? h : 'overview'; };
 
 function render() {
   const p = route();
@@ -1178,7 +1178,6 @@ function pageOverview() {
     <section class="card hero span3">
       <div class="row between">
         ${currencySeg()}
-        <a class="pill" href="#accounts">${ic('wallet', 15)} Payments</a>
       </div>
       ${S.settings.hideMoney ? (() => { const J = S.settings.jar, jar = jarUSD(), box = asideUSD(), all = t.neoUSD + box + jar; return `<div class="lbl mt">My savings</div>
       <div class="row gap" style="align-items:flex-end"><div class="big">${fUSD(all)}</div><span class="chip" style="background:var(--soft);margin-bottom:6px">≈ ${fLL(Math.round(all * rate()))}</span></div>
@@ -1194,29 +1193,16 @@ function pageOverview() {
     </section>
 
     <!-- the user (1 Jan): no week cards and no Spending card on Home -->
-    <section class="card">
-      <div class="chead"><div class="ibox">${ic('coins')}</div><h3>Earning</h3><span class="pill">This week</span></div>
-      ${w.inc ? `
-        <div class="big2" style="margin:0">${money(w.inc)}</div>
-        <div class="sm muted">≈ ${other(w.inc)}</div>
-        <div class="srcs">${srcs.map(([k, v], i) => {
-          const pct = Math.round(v / w.inc * 100);
-          return `<div class="src"><div class="row between"><span class="muted">${esc(k)}</span><span class="muted">${money(v)}</span></div>
-            <div class="bar-bg ${i === 0 ? 'top' : ''}"><i style="width:${Math.max(pct, 3)}%"></i>${i === 0 ? `<span class="pct" style="left:${Math.min(Math.max(pct, 12), 88)}%">${pct}%</span>` : ''}</div></div>`;
-        }).join('')}</div>`
-      : emptyBox('coins', TODAY < (dailyFirst() || TODAY) ? `Daily income starts ${fmtDay(dailyFirst())}` : 'No income this week yet', `<button class="btn sm mt8" data-act="add-income">${ic('plus', 14)} Add income</button>`)}
-    </section>
-
-    <section class="card">
-      <div class="chead"><div class="ibox">${ic('receipt')}</div><h3>Transactions</h3><a class="pill" href="#accounts">See all</a></div>
-      ${tx.length ? tx.map(e => txRow(e)).join('') : emptyBox('receipt', 'Nothing yet — your first week starts ' + fmtDay(firstWeek() > TODAY ? firstWeek() : TODAY))}
-    </section>
+    <!-- the user (2 Jan): no Earning on Home; the Payments page moved here -->
 
     ${limitCard()}
     ${mamaCard()}
     ${owedCard()}
     ${savingCard(t.b)}
+    ${jarCard()}
+    ${payoutCard(t.b)}
     ${whishCard()}
+    ${payHistCard()}
   </div>`;
 }
 
@@ -1461,6 +1447,19 @@ function loanCard(l) {
 }
 
 /* ---------- Accounts ---------- */
+// the user (2 Jan): the Payments history lives on Home now
+function payHistCard() {
+  const hist = UI.hist;
+  const list = events().filter(e => !e.type.startsWith('shop') && e.cat !== 'myshop').filter(e => hist === 'all' || e.fx.some(f => f.k.startsWith(hist + ':') || (hist === 'neo' && f.k.startsWith('neo.'))));
+  const shown = list.slice(0, 60);
+  return `      <section class="card span3">
+        <div class="chead"><div class="ibox">${ic('history')}</div><h3>History</h3>
+          <div class="seg">${(S.settings.hideMoney ? [['all', 'All'], ['neo', 'Neo']] : [['all', 'All'], ['neo', 'Neo'], ['whish', 'Whish'], ['cash', 'Cash']]).map(([k, l]) => `<button data-act="hist" data-v="${k}" class="${hist === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        </div>
+        ${shown.length ? `<div class="histlist">${shown.map(e => txRow(e, true, hist === 'neo' ? null : hist)).join('')}</div>${list.length > shown.length ? `<p class="muted sm">Showing the latest ${shown.length}.</p>` : ''}` : emptyBox('history', 'Nothing here yet')}
+      </section>
+`;
+}
 function pageAccounts() {
   const t = totals();
   const hist = UI.hist;
@@ -1476,12 +1475,7 @@ function pageAccounts() {
       ${savingCard(t.b)}
       ${payoutCard(t.b)}
     ${whishCard()}
-      <section class="card span3">
-        <div class="chead"><div class="ibox">${ic('history')}</div><h3>History</h3>
-          <div class="seg">${(S.settings.hideMoney ? [['all', 'All'], ['neo', 'Neo']] : [['all', 'All'], ['neo', 'Neo'], ['whish', 'Whish'], ['cash', 'Cash']]).map(([k, l]) => `<button data-act="hist" data-v="${k}" class="${hist === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-        </div>
-        ${shown.length ? `<div class="histlist">${shown.map(e => txRow(e, true, hist === 'neo' ? null : hist)).join('')}</div>${list.length > shown.length ? `<p class="muted sm">Showing the latest ${shown.length}.</p>` : ''}` : emptyBox('history', 'Nothing here yet')}
-      </section>
+      ${payHistCard()}
     </div>`;
 }
 
