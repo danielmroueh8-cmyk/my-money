@@ -1942,6 +1942,8 @@ function buyerRows(list) {
       <div class="pamt"><b>${fLL(p.ll)}</b><span>${p.owes ? `<span class="neg">owes ${fLL(p.owes)}</span>` : 'all paid'}</span></div>
     </div>`).join('')}<div class="prow ptot"><div class="t"><b>Total · ${list.length} ${list.length === 1 ? 'person' : 'people'}</b><span>${sum(list, p => p.n)} pieces</span></div><div class="pamt"><b>${fLL(sum(list, p => p.ll))}</b><span>${sum(list, p => p.owes) ? `<span class="neg">owes ${fLL(sum(list, p => p.owes))}</span>` : 'all paid'}</span></div></div></div>`;
 }
+const SMOKE_WORDS = ['cedars', 'marlboro', "mu'assel", 'muassel', 'cigar', 'tobacco', 'winston', 'gitanes', 'kent', 'davidoff', 'vape', 'shisha', 'argileh'];
+const isSmoke = it => SMOKE_WORDS.some(w => (it.name || '').toLowerCase().includes(w));
 const SHOP_NAMES = ['Rida', 'Bilal', 'Hadi', 'Fatima', 'Siham', 'Ghadir', 'Zaynab'];
 // the user (1 Jan): profit goal = all the money you put in the shop yourself (it grows when you put more); all profit since the start
 function capGoalCard() {
@@ -1971,7 +1973,7 @@ function pageShop() {
   const profitP = sum(paid.filter(s => inP(s.date)), s => toLL(saleProfit(s), s.cur));
   const owesLL = sum(owes, o => o.ll);
   const monthSales = sh.sales.filter(s => s.date.slice(0, 7) === YM);
-  const itemRows = sh.items.map(it => {
+  const itemRowsOf = L => L.map(it => {
     const st = shopStock(it.id), sold = sum(sh.sales.filter(s => s.item === it.id), s => +s.qty);
     const low = st <= lowOf(it), need = toLL(boxCostOf(it), it.cur);
     const lowTxt = low ? `<br><b class="neg">⚠ ${st > 0 ? 'Only ' + st + ' left' : 'None left'} — buy a new ${isBox(it) ? 'box' : 'one'}</b> · ${keepLL >= need ? `<b class="pos">🟢 enough ✓</b>` : `🟢 ${fLL(Math.max(0, keepLL))} of ${fLL(need)}`}` : '';
@@ -1982,6 +1984,9 @@ function pageShop() {
       <button class="iconbtn sm" data-act="shop-edit" data-id="${it.id}" title="Edit">${ic('edit', 15)}</button></div>
     </div>`;
   }).join('');
+  // the user (2 Jan): My items in two groups — smoking and the rest
+  const smokeL = sh.items.filter(isSmoke), otherL = sh.items.filter(it => !isSmoke(it));
+  const itemRows = [[smokeL, '🚬 Smoking'], [otherL, '🍫 Food & drinks']].filter(([L]) => L.length).map(([L, t]) => `<div class="itgroup"><div class="row between" style="margin:14px 2px 8px"><b style="font-size:15px">${t}</b><span class="pill">${L.length} items</span></div><div class="items">${itemRowsOf(L)}</div></div>`).join('');
   const owesRows = owes.map(o => `<div class="ci ${o.days > 3 ? 'late' : ''}">
       <div class="avatar xs" style="background:${o.days > 3 ? 'var(--red)' : '#F5A524'}">${esc(o.who[0].toUpperCase())}</div>
       <div class="t"><b>${esc(o.who)} <small class="${o.days > 3 ? 'neg' : 'muted'}">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}${o.days > 3 ? ' late' : ''}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
@@ -2023,7 +2028,7 @@ function pageShop() {
     ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
     ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>`}
   ${tab !== 'items' ? '' : `<section class="card owed myitems"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
-    ${sh.items.length ? `<div class="items">${itemRows}</div>` : emptyBox('bag', 'No items yet.')}</section>`}`;
+    ${sh.items.length ? itemRows : emptyBox('bag', 'No items yet.')}</section>`}`;
 }
 
 
