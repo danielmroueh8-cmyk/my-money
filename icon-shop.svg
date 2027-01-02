@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="72%">
+      <stop offset="0" stop-color="#24561b"/>
+      <stop offset="0.6" stop-color="#123510"/>
+      <stop offset="1" stop-color="#071a06"/>
+    </radialGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c6a22"/>
+      <stop offset="1" stop-color="#143d14"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e6ffc4"/>
+      <stop offset="1" stop-color="#a6e566"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <g filter="url(#glow)" stroke-linejoin="round" stroke-linecap="round">
+    <!-- building -->
+    <rect x="120" y="150" width="272" height="268" rx="14" fill="url(#wall)" stroke="#bdf07f" stroke-width="7"/>
+    <!-- awning: stripes -->
+    <path d="M104 150 L132 96 H380 L408 150 Z" fill="#1a4a15" stroke="#bdf07f" stroke-width="7"/>
+    <path d="M158 96 L150 150 H194 L198 96 Z M238 96 L236 150 H276 L274 96 Z M314 96 L318 150 H362 L354 96 Z" fill="url(#lime)"/>
+    <!-- scallops -->
+    <path d="M104 150 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0 a19 19 0 0 0 38 0"
+          fill="url(#lime)" stroke="#bdf07f" stroke-width="6"/>
+    <!-- door -->
+    <rect x="152" y="270" width="84" height="148" rx="10" fill="#0c2a0d" stroke="#bdf07f" stroke-width="6"/>
+    <circle cx="220" cy="348" r="6" fill="#d9ff9e"/>
+    <!-- window -->
+    <rect x="266" y="262" width="96" height="84" rx="10" fill="#0c2a0d" stroke="#bdf07f" stroke-width="6"/>
+  </g>
+  <!-- goods in window: bottle, can, bottle -->
+  <path d="M286 334 V302 q0 -8 6 -12 V278 h8 V290 q6 4 6 12 V334 Z" fill="#bdf07f"/>
+  <rect x="314" y="300" width="18" height="34" rx="5" fill="#e6ffc4"/>
+  <path d="M338 334 V310 q0 -6 4 -9 V292 h6 V301 q4 3 4 9 V334 Z" fill="#a6e566"/>
+  <!-- sign -->
+  <text x="256" y="238" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="46" letter-spacing="6" fill="url(#lime)">SHOP</text>
+  <!-- shine -->
+  <path d="M142 200 V392" stroke="#e9ffd0" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+</svg>
