@@ -1772,10 +1772,10 @@ function pageShop() {
     const st = shopStock(it.id), sold = sum(sh.sales.filter(s => s.item === it.id), s => +s.qty);
     const low = st <= lowOf(it), need = toLL(boxCostOf(it), it.cur);
     const lowTxt = low ? `<br><b class="neg">⚠ ${st > 0 ? 'Only ' + st + ' left' : 'None left'} — buy a new ${isBox(it) ? 'box' : 'one'}</b> · ${keepLL >= need ? `<b class="pos">🟢 enough ✓</b>` : `🟢 ${fLL(Math.max(0, keepLL))} of ${fLL(need)}`}` : '';
-    return `<div class="ci shopit ${low ? 'late' : ''} ${it.img ? 'hasimg' : ''}" ${it.img ? `style="background-image:linear-gradient(to bottom, rgba(0,0,0,0) 0, rgba(0,0,0,.25) 30%, rgba(0,0,0,.78) 55%, rgba(0,0,0,.88) 100%),url(${it.img})"` : ''}>
+    return `<div class="ci shopit ${low ? 'late' : ''}">
       <div class="ibox" style="color:#F76B15">${ic('bag')}</div>
       <div class="t"><b>${esc(it.name)}${it.forWho ? ` <span class="forwho">for ${esc(it.forWho)}</span>` : ''}</b><span>${st > 0 ? st + ' left' : 'None left'} · sold ${sold}${lowTxt}<br>${isBox(it) ? `box of ${it.perBox}: ${native(+it.boxPrice, it.cur)} → ${native(r2(+it.cost), it.cur)} each` : `buy ${native(+it.cost, it.cur)}`} · sell ${native(+it.price, it.cur)}<br>Each sold: keep <b>${native(keepOf(it), it.cur)}</b> · <b class="pos">+${native(r2(+it.price - keepOf(it)), it.cur)} profit</b>${+it.dealQty > 1 ? `<br>Offer ${it.dealQty} for ${native(+it.dealPrice, it.cur)}: keep ${native(keepOf(it) * it.dealQty, it.cur)} · +${native(r2(+it.dealPrice - keepOf(it) * it.dealQty), it.cur)} profit` : ''}</span></div>
-      <div class="itbtns"><button class="btn sm" data-act="shop-buy" data-id="${it.id}">${ic('plus', 14)} Bought more</button>
+      <div class="itbtns"><button class="btn sm" data-act="shop-buy" data-id="${it.id}">${ic('plus', 14)} Bought more</button>${it.img ? `<button class="btn sm ghost viewbtn" data-act="shop-photo" data-id="${it.id}">View product</button>` : ''}
       <button class="iconbtn sm" data-act="shop-edit" data-id="${it.id}" title="Edit">${ic('edit', 15)}</button></div>
     </div>`;
   }).join('');
@@ -2555,6 +2555,11 @@ document.addEventListener('click', e => {
     }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
     // the user (2 Jan): family gave only a part of the money → write how much; the rest stays on them
+    case 'shop-photo': {   // the user (2 Jan): photo only when asked, not as the card cover
+      const it = shopItem(d.id); if (!it?.img) return;
+      openModal(esc(it.name), `<img src="${it.img}" alt="${esc(it.name)}" style="display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:14px;background:#fff">`);
+      break;
+    }
     case 'photo-del': {
       const f = a.closest('form'); f.img.value = ''; const pv = f.querySelector('#photoPrev'); pv.style.backgroundImage = ''; pv.textContent = '📷'; a.hidden = true; break;
     }
