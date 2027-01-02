@@ -1762,11 +1762,11 @@ function pageShop() {
   // the user (2 Jan): My items in two groups — smoking and the rest
   const GT = Object.fromEntries([...ITEM_GROUPS, ['other', '🧺 Other']].map(([k, t]) => [k, t]));   // the user (2 Jan): order Smoking, Snacks, Drinks, Tea & coffee, Other
   const itemRows = ['smoke', 'snack', 'drink', 'hot', 'other'].map(k => [sh.items.filter(it => itemGroup(it) === k), GT[k]]).filter(([L]) => L.length).map(([L, t]) => `<div class="itgroup"><div class="row between" style="margin:14px 2px 8px"><b style="font-size:15px">${t}</b><span class="pill">${L.length} items</span></div><div class="items">${itemRowsOf(L)}</div></div>`).join('');
-  const owesRows = owes.map(o => `<div class="ci">   <!-- the user (2 Jan): no red when late -->
+  const owesRows = owes.map(o => `<div class="ci" style="flex-wrap:wrap">   <!-- the user (2 Jan): no red when late -->
       <div class="avatar xs" style="background:#F5A524">${esc(o.who[0].toUpperCase())}</div>
       <div class="t"><b>${esc(o.who)} <small class="muted">· ${o.days === 0 ? 'today' : o.days === 1 ? '1 day' : o.days + ' days'}</small></b><span>${o.list.map(s => `${s.qty}× ${esc(shopItem(s.item)?.name || '?')} (${native(+s.total, s.cur)})`).join(', ')}</span></div>
       <div class="amt">${fLL(o.ll)}${o.paidPart ? `<small class="muted" style="display:block;font-weight:500">paid ${fLL(o.paidPart)}</small>` : ''}</div>
-      <button class="btn lime sm" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button>
+      <div style="display:flex;gap:8px;width:100%"><button class="btn lime sm" style="flex:1;justify-content:center" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('check', 14)} Got paid</button><button class="btn sm" style="flex:1;justify-content:center" data-act="shop-part" data-who="${esc(o.who)}">Paid part</button></div>
     </div>`).join('');
   const hist = [
     ...sh.sales.map(s => ({ k: 'sale', d: s.date, ts: s.ts || 0, x: s })),
@@ -2534,6 +2534,14 @@ document.addEventListener('click', e => {
       break;
     }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
+    // the user (2 Jan): family gave only a part of the money → write how much; the rest stays on them
+    case 'shop-part': {
+      const o = shopOwes().find(x => x.who === d.who); if (!o) return;
+      openModal(`${esc(o.who)} paid a part`, `<p class="muted" style="margin-top:0">${esc(o.who)} owes you <b style="color:var(--ink)">${fLL(o.ll)}</b>.</p>
+        <label class="lbl">How much did they give you? (L.L)</label><input id="paidAmt" type="number" min="0" step="any" inputmode="numeric" placeholder="e.g. 50000">
+        <div class="formbtns" style="margin-top:14px"><button class="btn ghost" data-act="close">Cancel</button><button class="btn lime" data-act="shop-paid-ok" data-to="cash" data-who="${esc(o.who)}">${ic('check', 16)} Save</button></div>`);
+      setTimeout(() => $('#paidAmt')?.focus(), 50); break;
+    }
     case 'shop-paid-ok': {
       const to = d.to === 'whish' ? 'whish' : 'cash';
       const o = shopOwes().find(x => x.who === d.who); if (!o) { closeModal(); return; }
