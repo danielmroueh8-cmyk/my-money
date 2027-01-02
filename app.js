@@ -1530,6 +1530,11 @@ function shopItemForm(it) {
     <label class="lbl">Item name</label>
     <input name="name" maxlength="40" placeholder="e.g. Marlboro Gold" value="${esc(it?.name || '')}" required>
     <label class="lbl">Type</label><select name="group">${[['smoke', '🚬 Smoking'], ['snack', '🍪 Snacks'], ['drink', '🥤 Drinks'], ['hot', '☕ Tea & coffee'], ['other', '🧺 Other']].map(([k, t]) => `<option value="${k}" ${(it ? itemGroup(it) : 'snack') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label class="lbl">Photo (optional)</label>
+    <input type="hidden" name="img" value="${it?.img || ''}">
+    <div class="photopick"><div class="photoprev" id="photoPrev" style="${it?.img ? `background-image:url(${it.img})` : ''}">${it?.img ? '' : '📷'}</div>
+      <div class="photobtns"><label class="btn sm">${ic('plus', 14)} ${it?.img ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" id="itemPhoto" hidden></label>
+      <button type="button" class="btn sm ghost" data-act="photo-del" ${it?.img ? '' : 'hidden'}>Remove</button></div></div>
     <label class="lbl">Money</label>${curSeg(it?.cur || 'LL')}
     <label class="lbl">How do you buy it?</label>
     <div class="cats two"><label class="cat"><input type="radio" name="mode" value="box" ${box ? 'checked' : ''}><span>${ic('bag')}In a box / pack</span></label><label class="cat"><input type="radio" name="mode" value="one" ${box ? '' : 'checked'}><span>${ic('plus')}One by one</span></label></div>
@@ -1595,6 +1600,21 @@ function numHint(el) {
   h.textContent = el.value !== '' && Math.abs(n) >= 1000 ? '= ' + n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
 }
 document.addEventListener('input', e => numHint(e.target));
+// the user (2 Jan): a photo on each item — shrink it (max 480px, jpeg) so syncing stays fast
+document.addEventListener('change', e => {
+  if (e.target.id !== 'itemPhoto' || !e.target.files?.[0]) return;
+  const f = e.target.closest('form'), file = e.target.files[0], url = URL.createObjectURL(file), im = new Image();
+  im.onload = () => {
+    const k = Math.min(1, 480 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    const data = c.toDataURL('image/jpeg', 0.72); URL.revokeObjectURL(url);
+    f.img.value = data; const pv = f.querySelector('#photoPrev'); pv.style.backgroundImage = `url(${data})`; pv.textContent = '';
+    f.querySelector('[data-act=photo-del]').hidden = false;
+  };
+  im.onerror = () => toast('This photo did not open — try another one');
+  im.src = url;
+});
 document.addEventListener('focusin', e => numHint(e.target));
 function shopBuyForm(it) {
   const box = isBox(it);
@@ -1752,7 +1772,7 @@ function pageShop() {
     const st = shopStock(it.id), sold = sum(sh.sales.filter(s => s.item === it.id), s => +s.qty);
     const low = st <= lowOf(it), need = toLL(boxCostOf(it), it.cur);
     const lowTxt = low ? `<br><b class="neg">⚠ ${st > 0 ? 'Only ' + st + ' left' : 'None left'} — buy a new ${isBox(it) ? 'box' : 'one'}</b> · ${keepLL >= need ? `<b class="pos">🟢 enough ✓</b>` : `🟢 ${fLL(Math.max(0, keepLL))} of ${fLL(need)}`}` : '';
-    return `<div class="ci shopit ${low ? 'late' : ''}">
+    return `<div class="ci shopit ${low ? 'late' : ''} ${it.img ? 'hasimg' : ''}" ${it.img ? `style="background-image:linear-gradient(to bottom, rgba(0,0,0,0) 0, rgba(0,0,0,.25) 30%, rgba(0,0,0,.78) 55%, rgba(0,0,0,.88) 100%),url(${it.img})"` : ''}>
       <div class="ibox" style="color:#F76B15">${ic('bag')}</div>
       <div class="t"><b>${esc(it.name)}${it.forWho ? ` <span class="forwho">for ${esc(it.forWho)}</span>` : ''}</b><span>${st > 0 ? st + ' left' : 'None left'} · sold ${sold}${lowTxt}<br>${isBox(it) ? `box of ${it.perBox}: ${native(+it.boxPrice, it.cur)} → ${native(r2(+it.cost), it.cur)} each` : `buy ${native(+it.cost, it.cur)}`} · sell ${native(+it.price, it.cur)}<br>Each sold: keep <b>${native(keepOf(it), it.cur)}</b> · <b class="pos">+${native(r2(+it.price - keepOf(it)), it.cur)} profit</b>${+it.dealQty > 1 ? `<br>Offer ${it.dealQty} for ${native(+it.dealPrice, it.cur)}: keep ${native(keepOf(it) * it.dealQty, it.cur)} · +${native(r2(+it.dealPrice - keepOf(it) * it.dealQty), it.cur)} profit` : ''}</span></div>
       <div class="itbtns"><button class="btn sm" data-act="shop-buy" data-id="${it.id}">${ic('plus', 14)} Bought more</button>
@@ -2535,6 +2555,9 @@ document.addEventListener('click', e => {
     }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
     // the user (2 Jan): family gave only a part of the money → write how much; the rest stays on them
+    case 'photo-del': {
+      const f = a.closest('form'); f.img.value = ''; const pv = f.querySelector('#photoPrev'); pv.style.backgroundImage = ''; pv.textContent = '📷'; a.hidden = true; break;
+    }
     case 'shop-part': {
       const o = shopOwes().find(x => x.who === d.who); if (!o) return;
       openModal(`${esc(o.who)} paid a part`, `<p class="muted" style="margin-top:0">${esc(o.who)} owes you <b style="color:var(--ink)">${fLL(o.ll)}</b>.</p>
@@ -2744,10 +2767,10 @@ document.addEventListener('submit', e => {
         // the user (2 Jan): the buy price changed but the 🟢 box was left as it was → the 🟢 follows the new buy price (else the profit is too big)
         const oldKeep = keepOf(it), costChanged = Math.abs(+pr.cost - +it.cost) > 0.5, keepSame = !(num('keep') > 0) || Math.abs(num('keep') - oldKeep) < 0.5;
         const newKeep = costChanged && keepSame ? round5k(pr.cost, v.cur) : num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur);
-        Object.assign(it, { name, group: v.group || 'other', cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, ...deal, ...pr, keep: newKeep });
+        Object.assign(it, { name, img: v.img || '', group: v.group || 'other', cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, ...deal, ...pr, keep: newKeep });
         save(); closeModal(); toast('Item saved'); render(); break;
       }
-      const it = { id: uid(), name, group: v.group || 'other', cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, forWho: (v.forWho || '').trim(), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) };
+      const it = { id: uid(), name, img: v.img || '', group: v.group || 'other', cur: v.cur, price: num('price'), low: v.warn ? Math.max(0, Math.floor(num('low') || 0)) : -1, forWho: (v.forWho || '').trim(), ...deal, ...pr, keep: num('keep') > 0 ? num('keep') : round5k(pr.cost, v.cur) };
       sh.items.push(it);
       const nb = Math.floor(num('boxes') || 0);
       const q = box ? nb * per : Math.floor(num('qty') || 0);
