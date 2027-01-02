@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3f3f0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -17,6 +17,7 @@
     :root { --bg: #f3f3f0; --card: #fff; --ink: #131313; --muted: #6b6b66; --soft: #f3f3f0; --lime: #bdf07f; --lime-ink: #1c3a12; --red: #e5484d; }
     * { box-sizing: border-box; }
     html, body { margin: 0; }
+    html, body, * { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
     body { background: var(--bg); color: var(--ink); font-family: 'Urbanist', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; -webkit-font-smoothing: antialiased; }
     button, input, textarea { font: inherit; color: inherit; }
     .wrap { max-width: 560px; margin: 0 auto; padding: 18px 16px 120px; }
