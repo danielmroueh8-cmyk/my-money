@@ -975,8 +975,10 @@ function asideSplit(usd, date) {
   const parts = {}; let left = usd;
   // the user (2 Jan): money put aside already for a person (Fatima / Bilal) goes to their part first
   for (const h of (A.held || []).filter(h => !h.moved)) for (const [k, v] of Object.entries(h.parts || {})) { const put = Math.min(+v, left); if (put > 0) { parts[k] = Math.round(((parts[k] || 0) + put) * 100) / 100; left -= put; } }
-  for (const [k, cap] of Object.entries(caps)) { if (left <= 0) break; const room = Math.max(0, +cap - (done[k] || 0)), put = Math.min(room, left); if (put > 0) { parts[k] = Math.round(put * 100) / 100; left -= put; } }
-  if (left > 0.004) parts.general = Math.round(((parts.general || 0) + left) * 100) / 100;   // more than $175: the rest goes to General
+  // the user (2 Jan): the rest is split by the plan: each $20 = $2.50 Fatima + $2.50 Bilal + $15 General ($60 = 7.50 + 7.50 + 45)
+  const tot = sum(Object.values(caps), v => +v) || 1, rest = Math.round(left * 100) / 100; let given = 0;
+  const ks = Object.keys(caps).filter(k => +caps[k] > 0 && k !== 'general');
+  if (rest > 0.004) { for (const k of ks) { const put = Math.round(rest * +caps[k] / tot * 100) / 100; if (put > 0) { parts[k] = Math.round(((parts[k] || 0) + put) * 100) / 100; given += put; } } parts.general = Math.round(((parts.general || 0) + rest - given) * 100) / 100; }
   return parts;
 }
 // the user (30 Dec): the round is 1 – 28 Jan, and each $25 is moved on the LAST day of its 4 days (4, 8 … 28 Jan)
