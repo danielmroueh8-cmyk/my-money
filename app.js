@@ -1007,7 +1007,9 @@ function savingCard(b) {
 function payoutCard(b) {
   const A = S.settings.aside, J = S.settings.jar, list = S.pots.filter(p => +p.target > 0 && p.who); if (!list.length) return '';
   const rows = list.map(p => {
-    const have = Math.round((b['neo.' + p.id + ':USD'] || 0) * 100) / 100, tgt = +p.target, ready = have >= tgt - 0.004;
+    // the user (2 Jan): money already aside for this person (not in Neo yet) counts too
+    const held = sum((A?.held || []).filter(h => !h.moved), h => +(h.parts || {})[p.id] || 0), inNeo = b['neo.' + p.id + ':USD'] || 0;
+    const have = Math.round((inNeo + held) * 100) / 100, tgt = +p.target, ready = have >= tgt - 0.004;
     let when = '';
     if (!ready && A) {
       const per = +(A.caps || {})[p.id] || 0, jarPart = J && !J.movedOn ? +(J.split || {})[p.id] || 0 : 0;
@@ -1018,7 +1020,7 @@ function payoutCard(b) {
     const last = (S.settings.payouts || []).filter(x => x.pot === p.id).slice(-1)[0];
     return `<div class="dday" style="margin-top:10px"><div class="dtop"><b>${esc(p.who)}</b><b>${fUSD(have)} <span class="muted sm">/ ${fUSD(tgt)}</span></b></div>
       <div class="bar"><i style="width:${Math.min(1, have / tgt) * 100}%;background:${ready ? '#7CC743' : '#F5A524'}"></i></div>
-      ${ready ? `<button class="btn lime wide" style="margin-top:10px" data-act="payout" data-id="${p.id}">${ic('check', 16)} I gave ${esc(p.who)} ${fUSD(tgt)}</button>` : `<div class="muted sm mt8">${when}</div>`}
+      ${ready && held > 0 ? `<div class="muted sm mt8">Ready ✓ · first put the aside money in Neo</div>` : ready ? `<button class="btn lime wide" style="margin-top:10px" data-act="payout" data-id="${p.id}">${ic('check', 16)} I gave ${esc(p.who)} ${fUSD(tgt)}</button>` : `<div class="muted sm mt8">${when}</div>`}
       ${last && last.date === TODAY ? `<div class="sm mt8">✓ You gave ${esc(p.who)} ${fUSD(+last.usd)} today · <button class="link sm" data-act="payout-undo" data-id="${last.id}">Undo</button></div>` : ''}</div>`;
   }).join('');
   return `<section class="card"><div class="chead"><div class="ibox">${ic('hand')}</div><h3>Give to clients</h3></div>${rows}</section>`;
