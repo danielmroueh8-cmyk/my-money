@@ -529,6 +529,7 @@ function save() {
   S.updatedAt = new Date().toISOString();
   if (!writeLocal()) toast('Could not save — browser storage is blocked');
   cloudSchedule();
+  if (ORD_TEST) menuPush();
 }
 
 /* ---------- money ---------- */
@@ -1785,6 +1786,7 @@ function pageShop() {
   return `<div class="page-head"><div><h2>My Shop</h2><p>Your room market: what you have, what you sold, and who in the family still owes you.</p></div>
     </div>
   ${shopTabs(owes)}${tab !== 'main' ? '' : `
+  ${ordersCard()}
   ${lowItems.length ? `<div class="ci" style="margin-bottom:14px;background:#FFF6E5;border-color:#F8DDA6"><div class="ibox" style="color:#F5A524">${ic('bag')}</div><div class="t"><b>Buy soon</b><span style="color:#B7791F">${lowItems.map(it => `${esc(it.name)}: ${Math.max(0, shopStock(it.id))} left`).join(' · ')}</span></div></div>` : ''}
   <section class="card span3" style="margin-bottom:18px">
     <div class="stats shopstats">
@@ -1799,7 +1801,7 @@ function pageShop() {
   ${tab !== 'owes' ? '' : `<section class="card owed"><div class="chead"><div class="ibox" style="color:#F5A524">${ic('hand')}</div><h3>Family owes me</h3>${owes.length ? `<span class="pill">${fLL(owesLL)}</span>` : ''}</div>
     ${(() => { const L = S.settings.lastPaid; return L && L.date === TODAY ? `<div class="row between sm" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft)"><span>✓ <b>${esc(L.who)}</b> paid ${fLL(L.amount)} → ${L.to === 'whish' ? 'Whish' : 'Cash'}</span><button class="btn sm" data-act="shop-paid-undo">Undo</button></div>` : ''; })()}
     ${owes.length ? `<div class="items">${owesRows}</div>` : emptyBox('hand', 'Nobody owes you for the shop.')}</section>`}
-  ${tab !== 'items' ? '' : `<section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
+  ${tab !== 'items' ? '' : `${orderAppCard()}<section class="card owed"><div class="chead"><div class="ibox" style="color:#F76B15">${ic('bag')}</div><h3>My items</h3><button class="iconbtn sm" data-act="shop-new" title="New item">${ic('plus', 15)}</button></div>
     ${sh.items.length ? itemRows : emptyBox('bag', 'No items yet.')}</section>`}
   ${tab !== 'hist' ? '' : shopHistory()}`;
 }
@@ -2535,6 +2537,25 @@ document.addEventListener('click', e => {
     }
     case 'shop-who': { const i = $('[name=who]'); if (i) i.value = d.v; break; }
     // the user (2 Jan): family gave only a part of the money → write how much; the rest stays on them
+    case 'order-done': {   // the customer's order becomes normal sales (History, stock, profit, Family owes)
+      const o = ORDERS.find(x => x.id === d.id); if (!o) return;
+      if (SHOP().sales.some(x => x.order === o.id)) { ORDERS = ORDERS.filter(x => x.id !== o.id); orderSet(o.id, 'done'); render(); return; }
+      const lines = orderLines(o).filter(l => l.it);
+      if (!lines.length) return toast('These items are not in My items anymore — press Cancel');
+      const who = buyerName(o.who), date = orderDay(o), later = o.pay === 'later', oid = uid(), ts = Date.now();
+      lines.forEach(({ it, q }, n) => SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(saleTotal(it, q)), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, paidOn: later ? null : date, acct: later ? null : 'cash', cover: later ? 'cash' : undefined, order: o.id, ts: ts + n }));
+      ORDERS = ORDERS.filter(x => x.id !== o.id);
+      save(); orderSet(o.id, 'done');
+      toast(`Sold to ${who}: ${lines.map(l => l.q + '× ' + l.it.name).join(', ')}${later ? ' · pays later' : ''}`); render(); break;
+    }
+    case 'order-cancel': {
+      const o = ORDERS.find(x => x.id === d.id); if (!o) return;
+      orderSet(o.id, 'cancel').then(ok => { if (!ok) toast('Could not cancel — check the internet'); });
+      ORDERS = ORDERS.filter(x => x.id !== o.id); toast(`Cancelled ${o.who}'s order`); render(); break;
+    }
+    case 'order-open': S.settings.shopOpen = S.settings.shopOpen === false; save(); toast(S.settings.shopOpen ? 'Shop open — customers can order' : 'Shop closed — nobody can order'); render(); break;
+    case 'order-wa': { const n = ($('#orderWa')?.value || '').replace(/[^\d+ ]/g, '').trim(); S.settings.orderWa = n; save(); toast(n ? 'Saved — orders will come to your WhatsApp' : 'WhatsApp number removed'); render(); break; }
+    case 'order-copy': navigator.clipboard?.writeText(ORDER_LINK()).then(() => toast('Link copied'), () => toast(ORDER_LINK())); break;
     case 'shop-part': {
       const o = shopOwes().find(x => x.who === d.who); if (!o) return;
       openModal(`${esc(o.who)} paid a part`, `<p class="muted" style="margin-top:0">${esc(o.who)} owes you <b style="color:var(--ink)">${fLL(o.ll)}</b>.</p>
@@ -2957,7 +2978,7 @@ async function cloudInit() {
     const { data } = await CLOUD.client.auth.getSession();
     CLOUD.user = data.session ? data.session.user : null;
     CLOUD.status = CLOUD.user ? 'on' : 'signedout';
-    if (CLOUD.user) await cloudPull();
+    if (CLOUD.user) { await cloudPull(); menuPush(); ordersLoad(true); }
   } catch { CLOUD.status = 'error'; CLOUD.err = 'Could not reach Supabase. Check the link, the key and your internet.'; }
   render();
 }
@@ -2991,11 +3012,83 @@ async function cloudPush() {
     const { error } = await CLOUD.client.from('money_state').upsert({ user_id: CLOUD.user.id, data: S, updated_at: S.updatedAt });
     if (error) throw error;
     CLOUD.last = new Date(); CLOUD.status = 'on';
+    menuPush();
   } catch (e) { CLOUD.status = 'error'; CLOUD.err = e.message || 'Upload failed'; }
   const el = $('#cloudStat'); if (el) el.innerHTML = cloudStatus();
 }
 function cloudSchedule() { if (CLOUD.user) { clearTimeout(CLOUD.t); CLOUD.t = setTimeout(cloudPush, 1500); } }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && CLOUD.user) cloudPull(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && CLOUD.user) cloudPull(); if (document.visibilityState === 'visible') ordersLoad(true); });
+
+/* ---------- customer orders (the user, 2 Jan): order.html → shop_orders → here → normal sales ---------- */
+const ORD_TEST = /^(localhost|127.0.0.1)$/.test(location.hostname);   // the test copy: menu + orders stay in this browser
+let ORDERS = [];
+const ORDER_LINK = () => ORD_TEST ? location.origin + '/order.html' : location.origin + location.pathname.replace(/[^/]*$/, '') + 'order.html';
+const menuOf = () => ({
+  open: S.settings.shopOpen !== false, wa: (S.settings.orderWa || '').replace(/\D/g, ''),
+  items: SHOP().items.filter(it => !it.forWho).map(it => ({ id: it.id, name: it.name, group: itemGroup(it), price: +it.price, cur: it.cur || 'LL', dq: +it.dealQty > 1 ? +it.dealQty : 0, dp: +it.dealQty > 1 ? +it.dealPrice : 0, left: Math.max(0, shopStock(it.id)) })),
+});
+async function menuPush() {
+  try {
+    const m = JSON.stringify(menuOf());
+    if (ORD_TEST) { localStorage.setItem('shopmenu.test', m); return; }
+    if (!CLOUD.user || m === CLOUD.menu) return;
+    const { error } = await CLOUD.client.from('shop_menu').upsert({ id: 'main', owner: CLOUD.user.id, data: JSON.parse(m), updated_at: new Date().toISOString() });
+    if (!error) CLOUD.menu = m;
+  } catch { /* the order app keeps the last menu */ }
+}
+const orderDay = o => iso(new Date(o.created_at));
+const orderLines = o => (Array.isArray(o.items) ? o.items : []).map(l => ({ it: shopItem(l.id), name: l.name, q: Math.max(0, Math.floor(+l.q || 0)) })).filter(l => l.q > 0);
+const orderTotalLL = o => sum(orderLines(o).filter(l => l.it), l => toLL(saleTotal(l.it, l.q), l.it.cur));
+async function orderSet(id, status) {
+  try {
+    if (ORD_TEST) { const L = JSON.parse(localStorage.getItem('shoporders.test') || '[]'); L.forEach(o => { if (o.id === id) o.status = status; }); localStorage.setItem('shoporders.test', JSON.stringify(L)); return true; }
+    if (!CLOUD.user) return false;
+    const { error } = await CLOUD.client.from('shop_orders').update({ status }).eq('id', id);
+    return !error;
+  } catch { return false; }
+}
+async function ordersLoad(show) {
+  let L = [];
+  try {
+    if (ORD_TEST) L = JSON.parse(localStorage.getItem('shoporders.test') || '[]').filter(o => o.status === 'new');
+    else if (CLOUD.user) { const { data, error } = await CLOUD.client.from('shop_orders').select('*').eq('status', 'new').order('created_at'); if (error) return; L = data || []; }
+    else return;
+  } catch { return; }
+  const done = L.filter(o => SHOP().sales.some(x => x.order === o.id));   // already made into sales (the status did not reach the cloud) → finish it
+  done.forEach(o => orderSet(o.id, 'done'));
+  L = L.filter(o => !done.includes(o));
+  const added = L.filter(o => !ORDERS.some(x => x.id === o.id));
+  const changed = added.length || L.length !== ORDERS.length;
+  ORDERS = L;
+  if (changed && show) {
+    if (added.length) toast(`🛎 New order from ${added.map(o => o.who).join(', ')}`);
+    const busy = $('#modal')?.children.length || document.activeElement?.matches('input, textarea, select');
+    if (!busy) render();
+  }
+}
+setInterval(() => { if (document.visibilityState === 'visible') ordersLoad(true); }, 45000);
+function ordersCard() {
+  if (!ORDERS.length) return '';
+  const rows = ORDERS.map(o => {
+    const L = orderLines(o), t = new Date(o.created_at);
+    return `<div class="ci" style="flex-wrap:wrap;background:#fff;border-color:#e3f5c9">
+      <div class="avatar xs" style="background:#7CC743">${esc((o.who || '?')[0].toUpperCase())}</div>
+      <div class="t"><b>${esc(o.who)} <small class="muted">· ${orderDay(o) === TODAY ? 'today' : fmtDM(orderDay(o))} ${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></b><span>${L.map(l => `${l.q}× ${esc(l.it ? l.it.name : (l.name || '?') + ' (not in My items)')}`).join(', ')}<br>${o.pay === 'later' ? '🕐 Pay later' : '💵 Pays cash'}${o.note ? ' · “' + esc(o.note) + '”' : ''}</span></div>
+      <div class="amt">${fLL(orderTotalLL(o))}</div>
+      <div style="display:flex;gap:8px;width:100%"><button class="btn lime sm" style="flex:1;justify-content:center" data-act="order-done" data-id="${esc(o.id)}">${ic('check', 14)} Done (gave it)</button><button class="btn sm" style="flex:1;justify-content:center" data-act="order-cancel" data-id="${esc(o.id)}">Cancel</button></div>
+    </div>`;
+  }).join('');
+  return `<section class="card" style="margin-bottom:14px;box-shadow:0 0 0 2px var(--lime)"><div class="chead"><div class="ibox" style="color:#7CC743">${ic('bag')}</div><h3>🛎 New orders</h3><span class="pill">${ORDERS.length}</span></div><div class="items">${rows}</div></section>`;
+}
+function orderAppCard() {
+  const open = S.settings.shopOpen !== false, link = ORDER_LINK();
+  return `<section class="card" style="margin-bottom:14px"><div class="chead"><div class="ibox" style="color:#7CC743">${ic('bag')}</div><h3>📱 Order app for customers</h3></div>
+    <div class="row between" style="gap:10px;flex-wrap:wrap"><span><b>${open ? '🟢 Open' : '🔴 Closed'}</b> <span class="muted sm">${open ? 'customers can order' : 'nobody can order now'}</span></span>
+      <button class="btn sm ${open ? '' : 'lime'}" data-act="order-open">${open ? 'Close the shop' : 'Open the shop'}</button></div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><a class="btn sm lime" style="flex:1;justify-content:center" href="https://wa.me/?text=${encodeURIComponent('Order from my shop here 🛍️ ' + link)}" target="_blank" rel="noopener">Send the link on WhatsApp</a><button class="btn sm" style="flex:1;justify-content:center" data-act="order-copy">Copy link</button><a class="btn sm ghost" style="flex:1;justify-content:center" href="${link}" target="_blank" rel="noopener">Open it</a></div>
+    <div class="muted sm" style="margin-top:12px">Orders also come to my WhatsApp (number with 961):</div><div class="row" style="gap:8px;margin-top:6px;align-items:center"><input id="orderWa" type="tel" inputmode="tel" placeholder="961 70 123 456" value="${esc(S.settings.orderWa || '')}" style="flex:1;min-width:0"><button class="btn sm" data-act="order-wa">Save</button></div>
+  </section>`;
+}
 
 function cloudStatus() {
   const t = CLOUD.last ? ' · last sync ' + CLOUD.last.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
@@ -3116,6 +3209,7 @@ async function cloudSignOut() {
   if (upgrade) writeLocal();   // keep updatedAt empty so the cloud copy (if any) wins on first sync
   render();
   cloudInit();
+  if (ORD_TEST) { menuPush(); ordersLoad(true); }
 })();
 
 // build 30-dec-jar-auto-move: when the December jar is full it moves to Neo by itself (the user, 30 Dec). This comment also makes the file a different size so the upload is fresh.
