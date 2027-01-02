@@ -1691,6 +1691,8 @@ const ITEM_GROUPS = [
   ['snack', '🍪 Snacks', ['rimas', 'halley', 'noodel', 'noodle', 'wefer', 'wafer', 'potato', 'bezzer', 'chips', 'cake']],
 ];
 const itemGroup = it => { if (it.group) return it.group; if (isSmoke(it)) return 'smoke'; const n = (it.name || '').toLowerCase(); for (const [k, , W] of ITEM_GROUPS) if (W && W.some(w => n.includes(w))) return k; return 'other'; };
+// the user (2 Jan): 'rida' and 'Rida' are the same person → one way to write each name
+const buyerName = n => { n = (n || '').trim(); if (!n) return ''; const all = [...SHOP_NAMES, ...SHOP().sales.map(x => x.who || '')]; const hit = SHOP_NAMES.find(x => x.toLowerCase() === n.toLowerCase()) || all.find(x => x && x.toLowerCase() === n.toLowerCase() && x[0] !== x[0].toLowerCase()); return hit || n[0].toUpperCase() + n.slice(1); };
 const SHOP_NAMES = ['Rida', 'Bilal', 'Hadi', 'Fatima', 'Siham', 'Ghadir', 'Zaynab'];
 // the user (1 Jan): profit goal = all the money you put in the shop yourself (it grows when you put more); all profit since the start
 function capGoalCard() {
@@ -2754,7 +2756,7 @@ document.addEventListener('submit', e => {
       const x = SHOP().sales.find(z => z.id === v.id); if (!x) return;
       const q = Math.floor(num('qty') || 0); if (!(q > 0)) return toast('Write how many');
       if (!(num('total') >= 0) || v.total === '') return toast('Write the total price');
-      Object.assign(x, { qty: q, total: r2(num('total')), who: (v.who || '').trim() || x.who });
+      Object.assign(x, { qty: q, total: r2(num('total')), who: buyerName(v.who) || x.who });
       save(); closeModal(); toast('Sale saved'); render(); break;
     }
     case 'shopsell': {
@@ -2763,7 +2765,7 @@ document.addEventListener('submit', e => {
       if (!lines.length) return toast('Tap + on what they took');
       const isMe = n => /^(daniel|me|انا|أنا)$/i.test((n || '').trim());   // the user (30 Dec): buyer 'Daniel' = me → only the capital, no profit
       const me = v.acct === 'me' || isMe(v.who);
-      const who = me ? 'Daniel' : (v.who || '').trim(); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
+      const who = me ? 'Daniel' : buyerName(v.who); if (!who) { f?.who.focus(); return toast('Write who bought it'); }
       const date = v.date || TODAY, oid = uid(), ts = Date.now();
       if (me) {
         lines.forEach(({ it, q }, n) => SHOP().sales.push({ id: uid(), oid, date, item: it.id, qty: q, total: r2(keepOf(it) * q), cur: it.cur, costEach: +it.cost, keepEach: keepOf(it), who, me: true, paidOn: date, acct: 'cash', cover: 'me', ts: ts + n }));
