@@ -1790,6 +1790,8 @@ function pageShop() {
     <div class="stats shopstats">
       <div class="side keep"><span class="muted sm">🟢 Money to buy stock again</span><b>${fLL(keepLL)}</b></div>
       <div class="side prof"><span class="muted sm">🟡 Profit today</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => x.date === TODAY), x => toLL(saleProfit(x), x.cur)))}</b></div>
+      <div class="side prof"><span class="muted sm">🟡 Profit this month</span><b class="pos">${fLL(sum(SHOP().sales.filter(x => (x.date || '').slice(0, 7) === TODAY.slice(0, 7)), x => toLL(saleProfit(x), x.cur)))}</b></div>
+      <div class="side prof"><span class="muted sm">🟡 Profit all time</span><b class="pos">${fLL(sum(SHOP().sales, x => toLL(saleProfit(x), x.cur)))}</b></div>
     </div>
   </section>
   ${shopGoalCard()}
